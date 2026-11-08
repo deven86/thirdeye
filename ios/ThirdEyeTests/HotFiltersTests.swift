@@ -143,3 +143,24 @@ struct ThesisActionTests {
         #expect(c.sellQuantity == 2 && c.newStop == nil)
     }
 }
+
+@Suite("Weekly thesis advice")
+struct ThesisAdviceTests {
+    @Test func firstCheckIsTheBaseline() {
+        #expect(FollowUps.advise(conviction: 480, baseline: nil, event: false, watch: .intact).advice == .hold)
+        #expect(FollowUps.advise(conviction: 480, baseline: nil, event: false, watch: .broken).advice == .reduce)
+    }
+
+    @Test func noiseIsNotAChange() {
+        // 528 then 480 on the same data: inside the noise → hold.
+        let a = FollowUps.advise(conviction: 480, baseline: 528, event: false, watch: .intact)
+        #expect(a.advice == .hold && a.change == -48)
+    }
+
+    @Test func exitNeedsALowerScoreAndABadChart() {
+        #expect(FollowUps.advise(conviction: 440, baseline: 528, event: false, watch: .intact).advice == .reduce)
+        #expect(FollowUps.advise(conviction: 440, baseline: 528, event: false, watch: .weakened).advice == .exit)
+        #expect(FollowUps.advise(conviction: 520, baseline: 528, event: false, watch: .broken).advice == .reduce)
+        #expect(FollowUps.advise(conviction: 600, baseline: 560, event: true, watch: .intact).advice == .reduce)
+    }
+}

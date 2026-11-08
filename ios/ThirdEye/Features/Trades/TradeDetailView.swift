@@ -303,7 +303,8 @@ extension TradeDetailView {
                     .font(.caption).foregroundStyle(palette.textSecondary)
             }
             Button {
-                Task { await followUps.checkThesis(t, context: .init(market: market, settings: settings, store: analyses)) }
+                Task { await followUps.checkThesis(t, context: .init(market: market, settings: settings, store: analyses),
+                                                   watch: guardian.current(for: t)?.status) }
             } label: {
                 Label(followUps.running.contains(t.id) ? "Checking…" : "Check now (≈ $\(String(format: "%.3f", HotTradesEngine.quickEstimate(settings: settings))))",
                       systemImage: "arrow.clockwise")
@@ -312,7 +313,7 @@ extension TradeDetailView {
         } header: {
             Text("Weekly thesis check")
         } footer: {
-            Text("Re-runs three of the ten stages (upcoming events, daily chart, today + 1 week) on your Fast model and compares the score with the analysis at entry: Hold above 620, Reduce or tighten 500–620 or with an event close, Exit below 500 (reversed for shorts). Reduce suggests a stop halfway between your stop and your average entry (risk halved, never closer than 1.5% to the price) or selling half. It changes nothing by itself — you decide.")
+            Text("Re-runs three of the ten stages (upcoming events, daily chart, today + 1 week) on your Fast model and compares the score with the analysis at entry: The first check after entry becomes the baseline; later checks are judged on the change from it. One quick check can move by ±\(FollowUps.quickNoise) on the same data, so smaller changes count as no change. Exit needs a clearly lower score and a weakened or broken chart in the trade watch; one number alone gives Reduce at most. Reduce suggests a stop halfway between your stop and your average entry (risk halved, never closer than 1.5% to the price) or selling half. It changes nothing by itself — you decide.")
         }
     }
 

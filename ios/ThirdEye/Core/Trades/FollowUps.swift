@@ -43,6 +43,10 @@ nonisolated struct ThesisCheck: Codable, Hashable, Sendable {
     var riskAfter: Double? = nil
     var sellQuantity: Double? = nil
     var openQuantity: Double? = nil
+    /// Like-for-like comparison: the first quick check after entry, and the change since (in the trade's favour).
+    var baseline: Int? = nil
+    var change: Int? = nil
+    var watchStatus: String? = nil
 
     /// "Tighten the stop to ₹10,730 (risk to stop ₹421 → ₹231 per share) — or sell 1 of 2."
     func actionText(_ t: Trade) -> String? {
@@ -84,6 +88,9 @@ final class FollowUps {
     static let maxFullPerDay = 2
     private static let itemsKey = "followUps.items"
     private static let thesisKey = "followUps.thesis"
+    private static let thesisBaselineKey = "followUps.thesisBaseline"
+    /// How much one quick check can differ from the next on the same data (seen: 528 vs 480 an hour apart).
+    static let quickNoise = 60
     private static let fullLogKey = "followUps.fullLog"
 
     init() {
@@ -248,7 +255,40 @@ final class FollowUps {
 
     // MARK: Weekly thesis check on open trades
 
-    func checkThesis(_ t: Trade, context: AnalysisEngine.Context) async {
+    /// The first quick-check score after entry, per trade — what later checks are compared with.
+    private func thesisBaseline(_ id: UUID) -> Int? {
+        (UserDefaults.standard.dictionary(forKey: Self.thesisBaselineKey) as? [String: Int])?[id.uuidString]
+    }
+
+    private func setThesisBaseline(_ id: UUID, _ score: Int) {
+        var all = (UserDefaults.standard.dictionary(forKey: Self.thesisBaselineKey) as? [String: Int]) ?? [:]
+        all[id.uuidString] = score
+        UserDefaults.standard.set(all, forKey: Self.thesisBaselineKey)
+    }
+
+    /// Decides Hold / Reduce / Exit from like-for-like evidence. A single quick check moves by up to
+    /// `quickNoise`, so: a change inside the noise is no change; Exit needs a clearly lower score *and* a chart
+    /// that the trade watch already sees as weakened or broken; one number alone gives Reduce at most.
+    nonisolated static func advise(conviction: Int, baseline: Int?, event: Bool, watch: WatchStatus?)
+        -> (advice: ThesisCheck.Advice, change: Int?, reason: String) {
+        let chartBad = watch == .weakened || watch == .broken
+        guard let baseline else {
+            if watch == .broken { return (.reduce, nil, "first check (now the baseline); the trade watch sees the chart as broken") }
+            if event { return (.reduce, nil, "first check (now the baseline); an event is close") }
+            return (.hold, nil, "first check — recorded as the baseline for next week")
+        }
+        let change = conviction - baseline
+        let clearlyLower = change <= -quickNoise
+        if clearlyLower && chartBad {
+            return (.exit, change, "score clearly lower and the trade watch sees the chart as \(watch!.title.lowercased())")
+        }
+        if clearlyLower { return (.reduce, change, "score clearly lower, but the chart has not turned — reduce, don't exit") }
+        if watch == .broken { return (.reduce, change, "score within the noise, but the trade watch sees the chart as broken") }
+        if event { return (.reduce, change, "an event is close") }
+        return (.hold, change, abs(change) < quickNoise ? "change within the normal ±\(quickNoise) noise" : "score higher than at the first check")
+    }
+
+    func checkThesis(_ t: Trade, context: AnalysisEngine.Context, watch: WatchStatus? = nil) async {
         guard !running.contains(t.id) else { return }
         running.insert(t.id)
         defer { running.remove(t.id) }
@@ -262,11 +302,20 @@ final class FollowUps {
         }
         let conviction = t.isLong ? score : 1_000 - score
         let event = q.note.hasPrefix("Event")
-        let advice: ThesisCheck.Advice = conviction < 500 ? .exit : (conviction < 620 || event) ? .reduce : .hold
-        var note = q.note
-        if let e = run?.composite { note += " · at entry \(e)" }
-        if event { note += ". An event is close — consider reducing before it." }
+        let watchNow = watch ?? t.watchLog?.first?.status
+        let base = thesisBaseline(t.id)
+        let decision = Self.advise(conviction: conviction, baseline: base.map { t.isLong ? $0 : 1_000 - $0 }, event: event, watch: watchNow)
+        if base == nil { setThesisBaseline(t.id, score) }
+        let advice = decision.advice
+        var note = "Quick score \(score) (±\(Self.quickNoise))"
+        if let b = base, let c = decision.change { note += " · first check \(b) · change \(c >= 0 ? "+" : "")\(c)" }
+        if let w = watchNow { note += " · trade watch: \(w.title.lowercased())" }
+        note += ". \(decision.reason.prefix(1).uppercased() + decision.reason.dropFirst())."
+        if let e = run?.composite { note += " (Full analysis at entry: \(e) — a different, 10-stage score.)" }
         var check = ThesisCheck(at: Date(), score: score, entryScore: run?.composite, advice: advice, note: note, costUSD: q.cost)
+        check.baseline = base
+        check.change = decision.change
+        check.watchStatus = watchNow?.rawValue
         let price = (try? await context.market.candles(for: t.instrument, timeframe: .d1))?.last?.close
         Self.action(&check, trade: t, price: price)
         thesis[t.id] = check
