@@ -133,7 +133,8 @@ final class FollowUps {
             return store(item)
         }
         let candles = (try? await context.market.candles(for: item.instrument, timeframe: .d1)) ?? []
-        let row = await Task.detached(priority: .utility) { HotScreener.row(item.instrument, candles: candles, allowShorts: true) }.value
+        let instrument = item.instrument
+        let row = await Task.detached(priority: .utility) { HotScreener.row(instrument, candles: candles, allowShorts: true) }.value
         item.lastChecked = now
         item.lastScore = row?.codeScore
         if item.baselineScore == nil { item.baselineScore = row?.codeScore }
