@@ -276,6 +276,24 @@ extension TradeDetailView {
                     Label(c.title, systemImage: c.advice == .hold ? "checkmark.seal" : c.advice == .reduce ? "exclamationmark.triangle" : "xmark.octagon")
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(c.advice == .hold ? palette.up : c.advice == .reduce ? palette.warning : palette.down)
+                    if let action = c.actionText(t) {
+                        Text(action).font(.callout.weight(.semibold))
+                    }
+                    if let s = c.newStop {
+                        if t.isLong ? t.stopLoss >= s - 1e-9 : t.stopLoss <= s + 1e-9 {
+                            Label("Stop in Third Eye is \(plainPrice(t.stopLoss)) — now change your GTT at the broker to match", systemImage: "checkmark.circle")
+                                .font(.caption).foregroundStyle(palette.up)
+                        } else {
+                            Button {
+                                guardian.applyStop(s, to: t.id, trades: store)
+                            } label: {
+                                Label("Apply stop \(plainPrice(s)) in Third Eye", systemImage: "arrow.up.to.line")
+                            }
+                            .buttonStyle(.borderless)
+                            Text("Then edit your GTT at Upstox to \(plainPrice(s)) — Third Eye can't change broker orders.")
+                                .font(.caption2).foregroundStyle(palette.textSecondary)
+                        }
+                    }
                     Text(c.note).font(.caption).foregroundStyle(palette.textSecondary)
                     Text("\(c.at.formatted(date: .abbreviated, time: .shortened)) · AI $\(String(format: "%.3f", c.costUSD))")
                         .font(.caption2).foregroundStyle(palette.textSecondary)
@@ -294,7 +312,7 @@ extension TradeDetailView {
         } header: {
             Text("Weekly thesis check")
         } footer: {
-            Text("Re-runs three of the ten stages (upcoming events, daily chart, today + 1 week) on your Fast model and compares the score with the analysis at entry: Hold above 620, Reduce or tighten 500–620 or with an event close, Exit below 500 (reversed for shorts). It does not change your plan — you decide.")
+            Text("Re-runs three of the ten stages (upcoming events, daily chart, today + 1 week) on your Fast model and compares the score with the analysis at entry: Hold above 620, Reduce or tighten 500–620 or with an event close, Exit below 500 (reversed for shorts). Reduce suggests a stop halfway between your stop and your average entry (risk halved, never closer than 1.5% to the price) or selling half. It changes nothing by itself — you decide.")
         }
     }
 

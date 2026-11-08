@@ -108,3 +108,38 @@ struct FollowUpsTests {
         #expect(FollowUps.dailyDue(item, now: ist("2026-11-10 15:36")))
     }
 }
+
+@Suite("Weekly thesis action")
+struct ThesisActionTests {
+    private func bajaj() -> Trade {
+        let i = Instrument(id: "NSE_EQ|INE917I01010", provider: .upstox, symbol: "BAJAJ-AUTO", name: "Bajaj Auto", exchange: "NSE",
+                           segment: "NSE_EQ", kind: .equity, currency: "INR")
+        var t = Trade(instrument: i, mode: .real, side: "long", status: .open, plannedEntryLow: 10_790, plannedEntryHigh: 10_920,
+                      stopLoss: 10_540, initialStop: 10_540,
+                      takeProfits: [TakeProfit(stage: 1, price: 11_170, rMultiple: 1, bookPercent: 30, then: "")],
+                      plannedQuantity: 2, badge: .swing, completeBy: Date().addingTimeInterval(20 * 86_400))
+        t.fills.append(Fill(kind: .entry, date: Date(), price: 10_920, quantity: 2))
+        return t
+    }
+
+    @Test func reduceGivesHalfwayStopAndHalfTheShares() {
+        var c = ThesisCheck(at: Date(), score: 528, entryScore: 626, advice: .reduce, note: "", costUSD: 0)
+        FollowUps.action(&c, trade: bajaj(), price: 10_961)
+        #expect(c.newStop == 10_730)
+        #expect(c.sellQuantity == 1)
+        #expect(c.actionText(bajaj())?.contains("10,730") == true || c.actionText(bajaj())?.contains("10730") == true)
+    }
+
+    @Test func stopStaysAtLeastOneAndAHalfPercentFromPrice() throws {
+        var c = ThesisCheck(at: Date(), score: 528, entryScore: 626, advice: .reduce, note: "", costUSD: 0)
+        FollowUps.action(&c, trade: bajaj(), price: 10_780)
+        let s = try #require(c.newStop)
+        #expect(s <= 10_780 * 0.985 + 1e-6 && s > 10_540)
+    }
+
+    @Test func exitSellsEverything() {
+        var c = ThesisCheck(at: Date(), score: 430, entryScore: 626, advice: .exit, note: "", costUSD: 0)
+        FollowUps.action(&c, trade: bajaj(), price: 10_600)
+        #expect(c.sellQuantity == 2 && c.newStop == nil)
+    }
+}

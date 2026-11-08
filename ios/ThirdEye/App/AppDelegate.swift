@@ -26,12 +26,16 @@ nonisolated final class NotificationHandler: NSObject, UNUserNotificationCenterD
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let entry = NotificationLog.entry(notification)
+        Task { @MainActor in NotificationLog.shared.add(entry) }
         completionHandler([.banner, .list, .sound])
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let tradeID = (response.notification.request.content.userInfo["tradeID"] as? String).flatMap(UUID.init(uuidString:))
+        let entry = NotificationLog.entry(response.notification)
+        Task { @MainActor in NotificationLog.shared.add(entry) }
         Task { @MainActor in
             if let tradeID { MonitorStore.shared.openTradeID = tradeID }
         }

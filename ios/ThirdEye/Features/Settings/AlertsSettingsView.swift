@@ -24,7 +24,7 @@ struct AlertsSettingsView: View {
             notificationsSection
             if monitor.isPaired { actionsSection }
             if let rows = monitor.status?.trades, !rows.isEmpty { watchingSection(rows) }
-            if let alerts = monitor.status?.alerts, !alerts.isEmpty { historySection(alerts) }
+            historySection(monitor.status?.alerts ?? [])
         }.skinRows()
         }
         .skinScreen()
@@ -194,6 +194,9 @@ struct AlertsSettingsView: View {
 
     private func historySection(_ alerts: [MonitorAlert]) -> some View {
         Section("Recent alerts") {
+            NavigationLink { NotificationHistoryView() } label: {
+                Label("All notifications (PC and app)", systemImage: "bell.badge")
+            }
             ForEach(alerts.prefix(20)) { a in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(a.title).font(.callout.weight(.semibold))

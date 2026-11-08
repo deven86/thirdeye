@@ -80,6 +80,7 @@ struct RootView: View {
                 Task { await monitor.refreshAll(trades: trades.trades, market: market) }
                 Task { await outcomes.gradeDue(analyses.runs, market: market) }
                 Task { await live.reconcile(trades.trades, prices: nil, monitor: monitor) }
+                Task { await NotificationLog.shared.collectDelivered(); await monitor.collectAlerts() }
             } else if phase == .background {
                 WidgetPublisher.publish(trades: trades.trades, monitor: monitor, force: true)
             }

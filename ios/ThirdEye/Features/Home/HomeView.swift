@@ -185,6 +185,12 @@ struct HomeView: View {
         .skinScreen()
         .background(palette.background)
         .navigationTitle("Home")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { NotificationHistoryView() } label: { Image(systemName: "bell") }
+                    .accessibilityLabel("Notification history")
+            }
+        }
     }
 }
 

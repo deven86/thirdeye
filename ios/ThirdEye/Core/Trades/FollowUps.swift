@@ -35,6 +35,34 @@ nonisolated struct ThesisCheck: Codable, Hashable, Sendable {
     var advice: Advice
     var note: String
     var costUSD: Double
+    /// Concrete action (Reduce/Exit): the stop to move to, how many to sell, and the numbers behind them.
+    var price: Double? = nil
+    var newStop: Double? = nil
+    var oldStop: Double? = nil
+    var riskBefore: Double? = nil   // per unit, price − stop
+    var riskAfter: Double? = nil
+    var sellQuantity: Double? = nil
+    var openQuantity: Double? = nil
+
+    /// "Tighten the stop to ₹10,730 (risk to stop ₹421 → ₹231 per share) — or sell 1 of 2."
+    func actionText(_ t: Trade) -> String? {
+        let p = { (v: Double) in t.instrument.currency == "INR" ? "₹" + FeatureEngine.plain(v) : FeatureEngine.plain(v) }
+        let q = { (v: Double) in v.formatted(.number.precision(.fractionLength(0...4))) }
+        switch advice {
+        case .hold: return nil
+        case .exit:
+            return sellQuantity.map { "Sell all \(q($0)) at the market (limit at the bid) and cancel the stop orders at the broker." }
+        case .reduce:
+            var parts: [String] = []
+            if let s = newStop {
+                var line = "Tighten the stop to \(p(s))"
+                if let a = riskBefore, let b = riskAfter { line += " (risk to stop \(p(a)) → \(p(b)) per unit)" }
+                parts.append(line)
+            }
+            if let n = sellQuantity, n > 0, let open = openQuantity { parts.append("sell \(q(n)) of \(q(open))") }
+            return parts.isEmpty ? "Already tight — keep the stop and don't add." : parts.joined(separator: " — or ") + "."
+        }
+    }
 
     var title: String {
         switch advice {
@@ -238,28 +266,54 @@ final class FollowUps {
         var note = q.note
         if let e = run?.composite { note += " · at entry \(e)" }
         if event { note += ". An event is close — consider reducing before it." }
-        let check = ThesisCheck(at: Date(), score: score, entryScore: run?.composite, advice: advice, note: note, costUSD: q.cost)
+        var check = ThesisCheck(at: Date(), score: score, entryScore: run?.composite, advice: advice, note: note, costUSD: q.cost)
+        let price = (try? await context.market.candles(for: t.instrument, timeframe: .d1))?.last?.close
+        Self.action(&check, trade: t, price: price)
         thesis[t.id] = check
         save()
         if advice != .hold {
             await Self.notify(title: "\(advice == .exit ? "⛔" : "⚠️") \(t.instrument.alertName) · weekly check: \(check.title.lowercased())",
-                              body: note, id: t.id, urgent: advice == .exit)
+                              body: ([check.actionText(t)].compactMap { $0 } + [note]).joined(separator: "\n"),
+                              id: t.id, urgent: advice == .exit, trade: true)
         }
+    }
+
+    /// Fills in the concrete numbers. Reduce: stop halfway between the current stop and your average entry (risk
+    /// halved), kept at least 1.5 % from the price; or sell half the open quantity. Exit: sell everything.
+    nonisolated static func action(_ c: inout ThesisCheck, trade t: Trade, price: Double?) {
+        let s = TradeMath.summary(t, lastPrice: price)
+        c.price = price
+        c.oldStop = t.stopLoss
+        c.openQuantity = s.openQuantity
+        guard c.advice != .hold, s.openQuantity > 0 else { return }
+        if c.advice == .exit {
+            c.sellQuantity = s.openQuantity
+            return
+        }
+        if s.openQuantity >= 2 { c.sellQuantity = (s.openQuantity / 2).rounded(.down) }
+        guard let avg = s.averageEntry, let price else { return }
+        let dir: Double = t.isLong ? 1 : -1
+        var stop = (t.stopLoss + avg) / 2
+        let limit = price * (1 - dir * 0.015)                     // not closer than 1.5 % to the price
+        if dir * (stop - limit) > 0 { stop = limit }
+        if let tick = t.instrument.tickSize, tick > 0 { stop = (stop / tick).rounded(t.isLong ? .down : .up) * tick }
+        guard dir * (stop - t.stopLoss) > 0 else { return }          // only ever tighter
+        c.newStop = stop
+        c.riskBefore = dir * (price - t.stopLoss)
+        c.riskAfter = dir * (price - stop)
     }
 
     // MARK: Notifications
 
-    private static func notify(title: String, body: String, id: UUID, urgent: Bool = false) async {
-        let center = UNUserNotificationCenter.current()
-        let s = await center.notificationSettings()
-        guard s.authorizationStatus == .authorized || s.authorizationStatus == .provisional else { return }
+    private static func notify(title: String, body: String, id: UUID, urgent: Bool = false, trade: Bool = false) async {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.sound = .default
         content.threadIdentifier = id.uuidString
         if urgent { content.interruptionLevel = .timeSensitive }
-        try? await center.add(UNNotificationRequest(identifier: "follow.\(id.uuidString).\(Int(Date().timeIntervalSince1970))",
-                                                    content: content, trigger: nil))
+        if trade { content.userInfo = ["tradeID": id.uuidString] }
+        await NotificationLog.post(content, id: "follow.\(id.uuidString).\(Int(Date().timeIntervalSince1970))",
+                                   kind: trade ? "thesis" : "follow", tradeID: trade ? id.uuidString : nil)
     }
 }

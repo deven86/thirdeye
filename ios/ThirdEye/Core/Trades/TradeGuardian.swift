@@ -109,9 +109,6 @@ final class TradeGuardian {
     }
 
     private static func notify(_ t: Trade, check: TradeCheck) async {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
         let content = UNMutableNotificationContent()
         let icon = check.status == .broken ? "⛔" : check.status == .weakened ? "⚠️" : check.status == .strengthened ? "📈" : "👁"
         content.title = "\(icon) \(t.instrument.alertName) · trade \(check.status.title.lowercased())"
@@ -126,9 +123,8 @@ final class TradeGuardian {
         content.userInfo = ["tradeID": t.id.uuidString]
         content.threadIdentifier = t.id.uuidString
         if check.status == .broken { content.interruptionLevel = .timeSensitive }
-        let request = UNNotificationRequest(identifier: "watch.\(t.id.uuidString).\(Int(check.at.timeIntervalSince1970))",
-                                            content: content, trigger: nil)
-        try? await center.add(request)
+        await NotificationLog.post(content, id: "watch.\(t.id.uuidString).\(Int(check.at.timeIntervalSince1970))",
+                                   kind: "watch", tradeID: t.id.uuidString)
     }
 }
 

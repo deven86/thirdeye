@@ -25,6 +25,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/pair", s.pair)
 	mux.HandleFunc("DELETE /v1/pair", s.auth(s.unpair))
 	mux.HandleFunc("GET /v1/status", s.auth(s.status))
+	mux.HandleFunc("GET /v1/alerts", s.auth(s.alerts))
 	mux.HandleFunc("PUT /v1/device", s.auth(s.device))
 	mux.HandleFunc("PUT /v1/watch", s.auth(s.watch))
 	mux.HandleFunc("PUT /v1/credentials", s.auth(s.credentials))
@@ -134,6 +135,15 @@ func (s *Server) unpair(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.mon.Status(s.now()))
+}
+
+// alerts returns the whole alert history kept on the PC (newest first, up to maxAlerts) for the app's log.
+func (s *Server) alerts(w http.ResponseWriter, r *http.Request) {
+	st := s.mon.store
+	st.Lock()
+	out := append([]Alert{}, st.S.Alerts...)
+	st.Unlock()
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) device(w http.ResponseWriter, r *http.Request) {

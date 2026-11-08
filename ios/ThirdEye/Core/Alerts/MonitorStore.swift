@@ -464,10 +464,22 @@ final class MonitorStore {
             let data = try await request("GET", "/v1/status")
             status = try Self.decoder.decode(MonitorStatus.self, from: data)
             statusError = nil
+            if let alerts = status?.alerts { NotificationLog.shared.addPC(alerts) }
         } catch {
             statusError = error.localizedDescription
         }
         lastStatusAt = Date()
+    }
+
+    /// The PC's full alert history (monitor 0.10.5+: up to 200), else the 30 in the status, into the log.
+    func collectAlerts() async {
+        guard isPaired else { return }
+        if let data = try? await request("GET", "/v1/alerts"),
+           let alerts = try? Self.decoder.decode([MonitorAlert].self, from: data) {
+            NotificationLog.shared.addPC(alerts)
+        } else {
+            await refreshStatus()
+        }
     }
 
     func sendTestAlert() async throws -> String {
