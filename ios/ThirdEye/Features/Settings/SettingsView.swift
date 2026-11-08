@@ -52,6 +52,11 @@ struct SettingsView: View {
                     }
                 }
                 NavigationLink {
+                    LearningNoteView()
+                } label: {
+                    Label("Learning note (download)", systemImage: "book.closed")
+                }
+                NavigationLink {
                     AlertsSettingsView()
                 } label: {
                     LabeledContent {

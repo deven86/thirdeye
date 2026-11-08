@@ -188,6 +188,7 @@ struct TradeDetailView: View {
                 }
             }
 
+            if t.status == .closed && (t.isLoss || t.postMortem != nil) { LossStudySection(trade: t) }
             if !t.notes.isEmpty { Section("Notes") { Text(t.notes) } }
 
             Section {

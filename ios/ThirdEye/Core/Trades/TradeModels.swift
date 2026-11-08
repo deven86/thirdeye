@@ -54,6 +54,8 @@ nonisolated struct Trade: Codable, Hashable, Sendable, Identifiable {
     // 0.9.1+ trade watch (optional so older saved trades still load)
     var watchBaseline: WatchParams?
     var watchLog: [TradeCheck]?
+    /// Why a losing trade lost (AI study of code-computed facts) — see LossStudy.
+    var postMortem: PostMortem?
 
     var isLong: Bool { side == "long" }
     var lastCheck: TradeCheck? { watchLog?.first }
