@@ -114,13 +114,27 @@ final class LossStudy {
         user += search
             ? "\n\nSearch the web once or twice for news about \(t.instrument.symbol) between \(entry.formatted(.iso8601.year().month().day())) and \(exit.formatted(.iso8601.year().month().day())). List pages you rely on in \"sources\"."
             : "\n\nNo web access: judge from the facts only and say so; \"sources\" must be []."
-        let request = AIRequest(system: Self.system, user: user, maxTokens: 2000, webSearch: search, maxSearches: 2,
+        let request = AIRequest(system: Self.system, user: user, maxTokens: 5000, webSearch: search, maxSearches: 2,
                                 jsonSchema: search ? nil : Self.schema)
         do {
-            let response = try await ref.provider.chatClient.complete(request, model: ref.modelID, apiKey: key)
-            let obj = try StageParser.extractObject(response.text)
-            let pm = Self.parse(obj, facts: facts, model: ref.modelID, cost: Pricing.cost(response.usage, model: ref.modelID),
-                                searched: response.searchedSources)
+            var response = try await ref.provider.chatClient.complete(request, model: ref.modelID, apiKey: key)
+            var cost = Pricing.cost(response.usage, model: ref.modelID)
+            var obj = try? StageParser.extractObject(response.text)
+            if obj == nil {
+                // The answer was cut off or not JSON: ask once more without web search, with the JSON schema enforced.
+                let retry = AIRequest(system: Self.system,
+                                      user: Self.prompt(t, run: run, facts: facts) + "\n\nNo web access this time: judge from the facts only. Keep every list short. \"sources\" must be [].",
+                                      maxTokens: 4000, webSearch: false, maxSearches: 0, jsonSchema: Self.schema)
+                let second = try await ref.provider.chatClient.complete(retry, model: ref.modelID, apiKey: key)
+                cost += Pricing.cost(second.usage, model: ref.modelID)
+                obj = try? StageParser.extractObject(second.text)
+                response = second
+            }
+            guard let obj else {
+                errors[id] = "The AI's answer was incomplete twice — tap Study to try again."
+                return
+            }
+            let pm = Self.parse(obj, facts: facts, model: ref.modelID, cost: cost, searched: response.searchedSources)
             var log = (UserDefaults.standard.array(forKey: Self.logKey) as? [Double]) ?? []
             log = log.filter { Date().timeIntervalSince1970 - $0 < 7 * 86_400 } + [Date().timeIntervalSince1970]
             UserDefaults.standard.set(log, forKey: Self.logKey)

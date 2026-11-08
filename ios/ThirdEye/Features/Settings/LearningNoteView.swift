@@ -68,8 +68,9 @@ struct LearningNoteView: View {
             }
 
             Section("Preview") {
-                Text(LocalizedStringKey(String(preview.prefix(6_000))))
-                    .font(.caption)
+                // Plain text: SwiftUI can't render Markdown headings and tables; the file renders properly in any Markdown viewer.
+                Text(verbatim: String(preview.prefix(6_000)))
+                    .font(.caption2.monospaced())
                     .textSelection(.enabled)
                 if preview.count > 6_000 {
                     Text("… the full note is in the file.").font(.caption2).foregroundStyle(palette.textSecondary)
