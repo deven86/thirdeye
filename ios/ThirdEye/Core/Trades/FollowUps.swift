@@ -90,7 +90,7 @@ final class FollowUps {
     private static let thesisKey = "followUps.thesis"
     private static let thesisBaselineKey = "followUps.thesisBaseline"
     /// How much one quick check can differ from the next on the same data (seen: 528 vs 480 an hour apart).
-    static let quickNoise = 60
+    nonisolated static let quickNoise = 60
     private static let fullLogKey = "followUps.fullLog"
 
     init() {
