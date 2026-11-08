@@ -17,6 +17,7 @@ final class AppSettings {
         static let hotMarket = "settings.hotMarket"
         static let hotProfile = "settings.hotProfile"
         static let hotCandidates = "settings.hotCandidates"
+        static let hotFullAnalyses = "settings.hotFullAnalyses"
         static let stageReuseHours = "settings.stageReuseHours"
         static let weeklyLossLimitR = "settings.weeklyLossLimitR"
         static let maxOpenRiskPercent = "settings.maxOpenRiskPercent"
@@ -79,6 +80,11 @@ final class AppSettings {
     /// How many shortlisted products get the full 10-stage analysis (3 or 5).
     var hotCandidates: Int {
         didSet { defaults.set(hotCandidates, forKey: Keys.hotCandidates) }
+    }
+
+    /// How many of the quick-checked picks get the full 10-stage analysis (1–3).
+    var hotFullAnalyses: Int {
+        didSet { defaults.set(hotFullAnalyses, forKey: Keys.hotFullAnalyses) }
     }
 
     /// Reuse news/events/context stages from an analysis of the same product within this many hours (0 = off).
@@ -182,6 +188,8 @@ final class AppSettings {
         hotProfile = HoldingProfile(rawValue: defaults.string(forKey: Keys.hotProfile) ?? "") ?? .swing
         let candidates = defaults.integer(forKey: Keys.hotCandidates)
         hotCandidates = candidates == 5 ? 5 : 3
+        let full = defaults.integer(forKey: Keys.hotFullAnalyses)
+        hotFullAnalyses = (1...3).contains(full) ? full : 2
         stageReuseHours = defaults.object(forKey: Keys.stageReuseHours) as? Int ?? 12
         let lossLimit = defaults.double(forKey: Keys.weeklyLossLimitR)
         weeklyLossLimitR = lossLimit > 0 ? lossLimit : 3

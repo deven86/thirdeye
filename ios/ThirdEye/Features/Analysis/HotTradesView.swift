@@ -5,6 +5,7 @@ struct HotTradesView: View {
     @Environment(MarketStore.self) private var market
     @Environment(AnalysisStore.self) private var analyses
     @Environment(HotScanStore.self) private var scans
+    @Environment(TradeStore.self) private var trades
     @Environment(\.palette) private var palette
     @State private var engine = HotTradesEngine()
     @State private var confirm = false
@@ -21,9 +22,14 @@ struct HotTradesView: View {
                 Picker("Holding style", selection: $settings.hotProfile) {
                     ForEach(HoldingProfile.allCases.filter { $0 != .equal }) { Text($0.title).tag($0) }
                 }
-                Picker("Full analyses", selection: $settings.hotCandidates) {
+                Picker("Quick checks", selection: $settings.hotCandidates) {
                     Text("Top 3").tag(3)
                     Text("Top 5").tag(5)
+                }
+                Picker("Full analyses", selection: $settings.hotFullAnalyses) {
+                    Text("Best 1").tag(1)
+                    Text("Best 2").tag(2)
+                    Text("Best 3").tag(3)
                 }
                 if let needs = settings.hotMarket.needs { Text(needs).font(.caption).foregroundStyle(palette.textSecondary) }
                 Button {
@@ -37,14 +43,15 @@ struct HotTradesView: View {
                     Button("Stop", role: .destructive) { engine.cancel() }
                 }
             } footer: {
-                Text("1) Code screens the list on its charts (free) and drops new listings and pegged coins. 2) A fast AI model shortlists \(settings.hotCandidates). 3) Each gets the full 10-stage analysis and every check. Estimated ≈ $\(estimate) per scan. HOT = passed every blocking check; WATCH = leans clearly one way but failed one.")
+                Text("1) Leaves out stocks you already hold, stocks that closed at a loss in the last week and sectors with 2 of your trades. 2) Code screens the rest on their charts (free). 3) A fast AI model shortlists \(settings.hotCandidates). 4) Each gets a quick check (events, daily chart, next week) on the fast model. 5) Only the best \(min(settings.hotFullAnalyses, settings.hotCandidates)) get the full 10-stage analysis. Your holdings get a free chart check. Estimated ≈ $\(estimate) per scan. HOT = passed every blocking check; WATCH = leans clearly one way but failed one.")
             }
 
             if engine.phase != .idle { progressSection }
 
-            if let scan = engine.phase == .idle ? scans.scans.first : engine.scan, !scan.picks.isEmpty {
-                resultSection(scan)
-                contextSection(scan)
+            if let scan = engine.phase == .idle ? scans.scans.first : engine.scan {
+                if !scan.picks.isEmpty { resultSection(scan) }
+                holdingsSection(scan)
+                if !scan.picks.isEmpty || !(scan.excluded ?? []).isEmpty { contextSection(scan) }
             }
 
             if scans.scans.count > 1 {
@@ -66,10 +73,11 @@ struct HotTradesView: View {
         }
         .skinScreen()
         .navigationTitle("Hot trades")
-        .confirmationDialog("Run a hot-trades scan on \(settings.hotMarket.title)? \(settings.hotCandidates) full analyses, estimated cost ≈ $\(estimate), charged to your AI account. Takes about \(settings.hotCandidates * 2)–\(settings.hotCandidates * 3) minutes — keep the app open.",
+        .confirmationDialog("Run a hot-trades scan on \(settings.hotMarket.title)? \(settings.hotCandidates) quick checks and \(min(settings.hotFullAnalyses, settings.hotCandidates)) full \(settings.hotFullAnalyses == 1 ? "analysis" : "analyses"), estimated cost ≈ $\(estimate), charged to your AI account. Takes a few minutes — keep the app open.",
                             isPresented: $confirm, titleVisibility: .visible) {
             Button("Run scan") {
                 engine.start(market: settings.hotMarket, profile: settings.hotProfile, candidates: settings.hotCandidates,
+                             full: settings.hotFullAnalyses, trades: trades.trades,
                              context: .init(market: market, settings: settings, store: analyses), store: scans)
             }
         }
@@ -104,6 +112,7 @@ struct HotTradesView: View {
         case .idle: ""
         case .screening(let done, let total): "Screening charts \(done + 1) of \(total)…"
         case .shortlisting: "AI is shortlisting candidates…"
+        case .quickCheck(let i, let total, let symbol): "Quick check \(i) of \(total): \(symbol)"
         case .analysing(let i, let total, let symbol): "Full analysis \(i) of \(total): \(symbol)"
         case .done: "Scan complete"
         case .failed(let message): message
@@ -140,9 +149,56 @@ struct HotTradesView: View {
     }
 
     @ViewBuilder
+    private func holdingsSection(_ scan: HotScan) -> some View {
+        if let holdings = scan.holdings, !holdings.isEmpty {
+            Section {
+                ForEach(holdings) { h in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(h.instrument.fullSymbol).font(.callout.weight(.semibold))
+                            Chip(text: h.instrument.exchangeBadge, color: palette.textSecondary)
+                            switch h.status {
+                            case .intact: Chip(text: "TREND INTACT", color: palette.up)
+                            case .weakening: Chip(text: "WEAKENING", color: palette.warning)
+                            case .unknown: Chip(text: "NO DATA", color: palette.neutral)
+                            }
+                            Spacer()
+                            if let s = h.codeScore {
+                                Text(String(format: "chart %.0f", s)).font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                        Text(h.detail).font(.caption).foregroundStyle(palette.textSecondary)
+                        if h.addSuggested {
+                            NavigationLink {
+                                InstrumentDetailView(instrument: h.instrument)
+                            } label: {
+                                Label("Add to position? Run a fresh analysis first", systemImage: "plus.circle")
+                                    .font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
+                            }
+                            if let note = h.addNote { Text(note).font(.caption2).foregroundStyle(palette.textSecondary) }
+                        } else if let note = h.addNote {
+                            Text(note).font(.caption2).foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("Your holdings — free chart check")
+            } footer: {
+                Text("Stocks you already hold are left out of the scan, so no AI is spent on them. This check uses the free chart screen only. \"Add to position\" appears only when TP1 is booked, the stop is at breakeven, the chart is stronger than when first checked, and the 20% per-stock and open-risk limits allow it.")
+            }
+        }
+    }
+
+    @ViewBuilder
     private func contextSection(_ scan: HotScan) -> some View {
-        if scan.regime != nil || scan.shortlistNote != nil || !scan.skipped.isEmpty || !scan.screened.isEmpty {
+        if scan.regime != nil || scan.shortlistNote != nil || !scan.skipped.isEmpty || !scan.screened.isEmpty || !(scan.excluded ?? []).isEmpty {
             Section("Scan details") {
+                if let excluded = scan.excluded, !excluded.isEmpty {
+                    DisclosureGroup("Left out before the scan (\(excluded.count))") {
+                        ForEach(excluded, id: \.self) { Text($0).font(.caption2).foregroundStyle(palette.textSecondary) }
+                    }
+                    .font(.caption)
+                }
                 if let regime = scan.regime {
                     Label(regime, systemImage: "globe").font(.caption).foregroundStyle(palette.textSecondary)
                 }
@@ -187,10 +243,16 @@ struct HotTradesView: View {
 
     private func pickRow(_ pick: HotPick, run: AnalysisRun?) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(pick.composite.map(String.init) ?? "…")
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(pick.composite.map { palette.color(forComposite: $0) } ?? palette.neutral)
-                .frame(minWidth: 48, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                let shown = pick.composite ?? pick.quickScore
+                Text(shown.map(String.init) ?? "…")
+                    .font(.title3.weight(.bold).monospacedDigit())
+                    .foregroundStyle(shown.map { palette.color(forComposite: $0) } ?? palette.neutral)
+                if pick.composite == nil && pick.quickScore != nil {
+                    Text("quick").font(.caption2).foregroundStyle(palette.textSecondary)
+                }
+            }
+            .frame(minWidth: 48, alignment: .leading)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(pick.instrument.fullSymbol).font(.callout.weight(.semibold))
@@ -203,7 +265,10 @@ struct HotTradesView: View {
                 if !pick.reason.isEmpty {
                     Text(pick.reason).font(.caption).foregroundStyle(palette.textSecondary).lineLimit(3)
                 }
-                if let error = pick.error {
+                if pick.quickOnly == true {
+                    Text("Quick check only — the full analysis went to stronger picks. \(pick.quickNote ?? "")")
+                        .font(.caption2).foregroundStyle(palette.textSecondary).lineLimit(3)
+                } else if let error = pick.error {
                     Text(error).font(.caption2).foregroundStyle(palette.warning).lineLimit(3)
                 } else if pick.status == .hot, let grade = pick.grade {
                     Text("Grade \(grade) · passed every blocking check").font(.caption2).foregroundStyle(palette.up)

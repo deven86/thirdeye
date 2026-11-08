@@ -14,7 +14,7 @@ struct HomeView: View {
 
     private var hotSubtitle: String {
         guard let last = hotScans.scans.first else {
-            return "AI scans \(settings.hotMarket.title) and analyses the top \(settings.hotCandidates)"
+            return "AI scans \(settings.hotMarket.title), quick-checks \(settings.hotCandidates) and fully analyses the best \(min(settings.hotFullAnalyses, settings.hotCandidates))"
         }
         let hot = last.hotTrades.map(\.instrument.symbol)
         let watch = last.watchList.count

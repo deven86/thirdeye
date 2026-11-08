@@ -72,6 +72,11 @@ nonisolated struct HotPick: Codable, Hashable, Sendable {
     /// First blocking check that failed (why it is not a trade).
     var blocker: String? = nil
     var error: String? = nil
+    /// Quick check (stages 2, 6 and 9 on the Fast model) — every shortlisted pick gets one.
+    var quickScore: Int? = nil
+    var quickNote: String? = nil
+    /// Quick-checked only; the full 10-stage analysis went to stronger picks.
+    var quickOnly: Bool? = nil
 
     nonisolated enum Status: Int, Comparable, Sendable {
         case hot, watch, wait, failed, pending
@@ -80,6 +85,7 @@ nonisolated struct HotPick: Codable, Hashable, Sendable {
 
     var status: Status {
         if error != nil { return .failed }
+        if quickOnly == true { return .wait }
         guard let verdict else { return .pending }
         if (Verdict(rawValue: verdict) ?? .noTrade) != .noTrade { return .hot }
         return lean == nil ? .wait : .watch
@@ -101,6 +107,11 @@ nonisolated struct HotScan: Codable, Hashable, Sendable, Identifiable {
     var costUSD = 0.0
     var shortlistNote: String? = nil
     var regime: String? = nil
+    /// Left out before the scan (held, cooling off, sector full), with the reason.
+    var excluded: [String]? = nil
+    /// Free chart check of the trades you already have in this market.
+    var holdings: [HoldingCheck]? = nil
+    var fullAnalyses: Int? = nil
 
     /// Picks whose full analysis passed every check (Buy/Strong Buy/Sell/Strong Sell), best first.
     var hotTrades: [HotPick] { ranked.filter { $0.status == .hot } }
@@ -220,6 +231,7 @@ final class HotTradesEngine {
         case idle
         case screening(done: Int, total: Int)
         case shortlisting
+        case quickCheck(index: Int, total: Int, symbol: String)
         case analysing(index: Int, total: Int, symbol: String)
         case done
         case failed(String)
@@ -232,19 +244,35 @@ final class HotTradesEngine {
 
     var isRunning: Bool {
         switch phase {
-        case .screening, .shortlisting, .analysing: true
+        case .screening, .shortlisting, .quickCheck, .analysing: true
         default: false
         }
     }
 
-    /// Rough cost: full analyses of the candidates + one cheap shortlist call.
-    static func estimate(settings: AppSettings, picks: Int? = nil) -> Double {
-        AnalysisEngine.estimate(settings: settings) * Double(picks ?? settings.hotCandidates) + 0.01
+    static let quickStages: [Int] = [2, 6, 9]
+
+    /// One quick check: stages 2, 6 and 9, all on the Fast model.
+    static func quickEstimate(settings: AppSettings) -> Double {
+        guard let model = settings.tierAssignments[.fast]?.modelID else { return 0 }
+        return quickStages.map(StageSpec.spec).reduce(0.0) { total, s in
+            let input = s.packs.isEmpty ? 3_000 : 2_500 + 2_000 * s.packs.count
+            let searchTokens = s.webSearch ? 12_000 * s.maxSearches : 0
+            return total + Pricing.cost(AIUsage(inputTokens: input + searchTokens, outputTokens: 1_200,
+                                                webSearches: s.webSearch ? s.maxSearches : 0), model: model)
+        }
     }
 
-    func start(market: HotMarket, profile: HoldingProfile, candidates: Int, context: AnalysisEngine.Context, store: HotScanStore) {
+    /// Rough cost: one cheap shortlist call + a quick check per shortlisted pick + full analyses of the best.
+    static func estimate(settings: AppSettings, picks: Int? = nil, full: Int? = nil) -> Double {
+        let p = picks ?? settings.hotCandidates
+        let f = min(full ?? settings.hotFullAnalyses, p)
+        return 0.01 + quickEstimate(settings: settings) * Double(p) + AnalysisEngine.estimate(settings: settings) * Double(f)
+    }
+
+    func start(market: HotMarket, profile: HoldingProfile, candidates: Int, full: Int, trades: [Trade],
+               context: AnalysisEngine.Context, store: HotScanStore) {
         guard !isRunning else { return }
-        task = Task { await run(market: market, profile: profile, count: candidates, context: context, store: store) }
+        task = Task { await run(market: market, profile: profile, count: candidates, full: full, trades: trades, context: context, store: store) }
     }
 
     func cancel() {
@@ -282,13 +310,16 @@ final class HotTradesEngine {
         }
     }
 
-    private func run(market: HotMarket, profile: HoldingProfile, count: Int, context: AnalysisEngine.Context, store: HotScanStore) async {
+    private func run(market: HotMarket, profile: HoldingProfile, count: Int, full: Int, trades: [Trade],
+                     context: AnalysisEngine.Context, store: HotScanStore) async {
         var scan = HotScan(market: market, profile: profile)
-        self.scan = scan
         let n = min(max(count, 1), 5)
+        let fullCount = min(max(full, 1), 3, n)
+        scan.fullAnalyses = fullCount
+        self.scan = scan
 
-        // 1. Universe + code screen.
-        let list: [Instrument]
+        // 1. Universe, minus what you already hold, what is cooling off after a loss and full sectors. Then the code screen.
+        var list: [Instrument]
         do {
             let u = try await universe(market, store: context.market)
             list = u.instruments
@@ -297,6 +328,15 @@ final class HotTradesEngine {
             phase = .failed(error.localizedDescription)
             return
         }
+        let exclusions = HotFilters.exclusions(trades: trades, now: Date())
+        var excluded: [String] = []
+        list = list.filter { i in
+            guard let why = HotFilters.reason(i, exclusions) else { return true }
+            excluded.append("\(i.symbol) — \(why)")
+            return false
+        }
+        scan.excluded = excluded
+        self.scan = scan
         let wanted = market == .crypto ? 30 : list.count
         // Twelve Data's free plan allows 8 requests a minute — pace accordingly.
         let pause: Duration = list.first?.provider == .twelveData ? .milliseconds(7_600) : .milliseconds(120)
@@ -328,6 +368,24 @@ final class HotTradesEngine {
         rows = HotScreener.applyRelativeStrength(rows).sorted { $0.codeScore > $1.codeScore }
         scan.screened = rows
         scan.regime = HotScreener.regime(rows, benchmark: market == .crypto ? "BTC/USDT" : nil)
+        self.scan = scan
+
+        // 1b. Free chart check of the trades you already have in this market (no AI).
+        var holdingChecks: [HoldingCheck] = []
+        for t in HotFilters.holdings(in: market, trades: trades) {
+            if Task.isCancelled { return }
+            let candles = (try? await context.market.candles(for: t.instrument, timeframe: .d1)) ?? []
+            let row = await Task.detached(priority: .userInitiated) {
+                HotScreener.row(t.instrument, candles: candles, allowShorts: true)
+            }.value
+            if let row { HotFilters.setBaselineIfMissing(t.id, row.codeScore) }
+            let currency = t.instrument.currency
+            holdingChecks.append(HotFilters.check(t, row: row, price: candles.last?.close, baseline: HotFilters.baseline(t.id),
+                                                  trades: trades, capital: context.settings.capital[currency],
+                                                  maxOpenRiskPercent: context.settings.maxOpenRiskPercent))
+            try? await Task.sleep(for: market == .forexMetals || market == .usStocks ? .milliseconds(7_600) : .milliseconds(120))
+        }
+        scan.holdings = holdingChecks
         self.scan = scan
         guard !rows.isEmpty else { phase = .failed("No product had enough price history to screen."); return }
 
@@ -366,10 +424,34 @@ final class HotTradesEngine {
         scan.picks = Array(picks)
         self.scan = scan
 
-        // 3. Full 10-stage analysis on each pick, one at a time.
+        // 3. Quick check on every pick (stages 2, 6, 9 on the Fast model); only the strongest get the full analysis.
         for i in scan.picks.indices {
             if Task.isCancelled { return }
-            phase = .analysing(index: i + 1, total: scan.picks.count, symbol: scan.picks[i].instrument.symbol)
+            phase = .quickCheck(index: i + 1, total: scan.picks.count, symbol: scan.picks[i].instrument.symbol)
+            let q = await Self.quickCheck(scan.picks[i].instrument, profile: profile, context: context)
+            scan.picks[i].quickScore = q.score
+            scan.picks[i].quickNote = q.note
+            scan.costUSD += q.cost
+            self.scan = scan
+        }
+        let order = scan.picks.indices.sorted { a, b in
+            func rank(_ p: HotPick) -> Double {
+                guard let s = p.quickScore else { return -1_000 }
+                let conviction = Double(p.direction == "short" ? 1_000 - s : s)
+                return p.quickNote?.hasPrefix("Event") == true ? conviction - 2_000 : conviction
+            }
+            return rank(scan.picks[a]) > rank(scan.picks[b])
+        }
+        let fullSet = Set(order.prefix(fullCount))
+        for i in scan.picks.indices where !fullSet.contains(i) { scan.picks[i].quickOnly = true }
+        self.scan = scan
+
+        // 4. Full 10-stage analysis on the strongest picks, one at a time.
+        var analysed = 0
+        for i in order where fullSet.contains(i) {
+            if Task.isCancelled { return }
+            analysed += 1
+            phase = .analysing(index: analysed, total: fullSet.count, symbol: scan.picks[i].instrument.symbol)
             if let run = await analysis.runAndWait(instrument: scan.picks[i].instrument, profile: profile,
                                                     skip: context.settings.skippedStages(for: profile), context: context) {
                 scan.picks[i].runID = run.id
@@ -391,6 +473,46 @@ final class HotTradesEngine {
         self.scan = scan
         store.save(scan)
         phase = .done
+    }
+}
+
+extension HotTradesEngine {
+    /// Stages 2 (events), 6 (daily chart) and 9 (today + 1 week) on the Fast model, scored with the profile's
+    /// own weights over just those stages. A filter for which picks deserve the full analysis — not a verdict.
+    static func quickCheck(_ instrument: Instrument, profile: HoldingProfile,
+                           context: AnalysisEngine.Context) async -> (score: Int?, note: String, cost: Double) {
+        guard let fast = context.settings.tierAssignments[.fast] else { return (nil, "No Fast model selected", 0) }
+        var packs: [Timeframe: String] = [:]
+        var ids = Set<String>()
+        var last: Double?
+        for tf in [Timeframe.d1, .h1, .m15] {
+            guard let candles = try? await context.market.candles(for: instrument, timeframe: tf) else { continue }
+            if tf == .d1 { last = candles.last?.close }
+            if let snap = await Task.detached(priority: .userInitiated, operation: { FeatureEngine.snapshot(candles, timeframe: tf) }).value {
+                packs[tf] = FeatureEngine.featurePackJSON(snap, instrument: instrument)
+                ids.formUnion(snap.features.map(\.id))
+            }
+        }
+        guard !packs.isEmpty else { return (nil, "No price data for a quick check", 0) }
+        var results: [StageResult] = []
+        var cost = 0.0
+        for id in quickStages {
+            let spec = StageSpec.spec(id)
+            let prompt = Prompts.user(spec: spec, instrument: instrument, profile: profile, lastPrice: last,
+                                      packs: packs, priorStages: [], today: Date())
+            let r = await AnalysisEngine.runStage(spec, prompt: prompt, ref: fast, repairRef: fast, featureIDs: ids)
+            cost += r.costUSD
+            results.append(r)
+        }
+        let done = results.filter { $0.status == .done }
+        guard !done.isEmpty else { return (nil, results.first?.summary ?? "Quick check failed", cost) }
+        let all = results + StageSpec.all.filter { !quickStages.contains($0.id) }.map { StageResult.skipped($0.id, name: $0.name) }
+        let score = Scoring.composite(all, profile: profile).value
+        if let days = results.first(where: { $0.stage == 2 && $0.status == .done })?.extra["next_major_event_days"].flatMap(Int.init),
+           days >= 0, days <= min(profile.maxHoldingDays, 14) {
+            return (score, "Event in \(days) day\(days == 1 ? "" : "s") — quick score \(score)", cost)
+        }
+        return (score, "Quick score \(score) from events, daily chart and the next week", cost)
     }
 }
 

@@ -1,0 +1,92 @@
+import Foundation
+import Testing
+@testable import ThirdEye
+
+private func inst(_ sym: String, _ isin: String, exchange: String = "NSE") -> Instrument {
+    Instrument(id: "\(exchange)_EQ|\(isin)", provider: .upstox, symbol: sym, name: sym, exchange: exchange,
+               segment: "\(exchange)_EQ", kind: .equity, currency: "INR")
+}
+
+private let jswNSE = inst("JSWSTEEL", "INE019A01038")
+private let jswBSE = inst("JSWSTEEL", "INE019A01038", exchange: "BSE")
+private let tata = inst("TATASTEEL", "INE081A01020")
+private let hindalco = inst("HINDALCO", "INE038A01020")
+private let infy = inst("INFY", "INE009A01021")
+private let now = Date(timeIntervalSince1970: 1_794_000_000)
+
+private func trade(_ i: Instrument, status: TradeStatus = .open, entry: Double = 100, stop: Double = 95,
+                   qty: Double = 10, exit: Double? = nil, tp1: Bool = false) -> Trade {
+    var t = Trade(instrument: i, mode: .real, side: "long", status: status, plannedEntryLow: entry, plannedEntryHigh: entry,
+                  stopLoss: stop, initialStop: 95,
+                  takeProfits: (1...3).map { TakeProfit(stage: $0, price: entry + 5 * Double($0), rMultiple: Double($0), bookPercent: 30, then: "") },
+                  plannedQuantity: qty, badge: .swing, completeBy: now.addingTimeInterval(30 * 86_400))
+    if status != .upcoming { t.fills.append(Fill(kind: .entry, date: now.addingTimeInterval(-5 * 86_400), price: entry, quantity: qty)) }
+    if tp1 { t.fills.append(Fill(kind: .exit, date: now.addingTimeInterval(-86_400), price: entry + 5, quantity: 3, takeProfitStage: 1)) }
+    if let exit {
+        t.fills.append(Fill(kind: .exit, date: now.addingTimeInterval(-2 * 86_400), price: exit, quantity: qty))
+        t.closedAt = now.addingTimeInterval(-2 * 86_400)
+    }
+    return t
+}
+
+private func row(_ i: Instrument, score: Double, direction: String = "long", above: Bool = true) -> ScreenRow {
+    ScreenRow(instrument: i, direction: direction, codeScore: score, summary: "", aboveSMA50: above, trend: "uptrend")
+}
+
+@Suite("Hot-trades filters")
+struct HotFiltersTests {
+    @Test func heldStockIsLeftOutOnEitherExchange() {
+        let ex = HotFilters.exclusions(trades: [trade(jswBSE)], now: now)
+        #expect(HotFilters.reason(jswNSE, ex)?.contains("already have a trade") == true)
+        #expect(HotFilters.reason(infy, ex) == nil)
+    }
+
+    @Test func upcomingTradeAlsoCountsAsHeld() {
+        let ex = HotFilters.exclusions(trades: [trade(infy, status: .upcoming)], now: now)
+        #expect(HotFilters.reason(infy, ex) != nil)
+    }
+
+    @Test func lossCoolsOffAWeekButAWinDoesNot() {
+        let loss = trade(infy, status: .closed, exit: 96)
+        let win = trade(tata, status: .closed, exit: 110)
+        let ex = HotFilters.exclusions(trades: [loss, win], now: now)
+        #expect(HotFilters.reason(infy, ex)?.contains("cooling off") == true)
+        #expect(HotFilters.reason(tata, ex) == nil)
+        let later = HotFilters.exclusions(trades: [loss], now: now.addingTimeInterval(8 * 86_400))
+        #expect(HotFilters.reason(infy, later) == nil)
+    }
+
+    @Test func sectorWithTwoTradesIsFull() {
+        let one = HotFilters.exclusions(trades: [trade(jswNSE)], now: now)
+        #expect(HotFilters.reason(hindalco, one) == nil)
+        let two = HotFilters.exclusions(trades: [trade(jswNSE), trade(tata)], now: now)
+        #expect(HotFilters.reason(hindalco, two)?.contains("Metals") == true)
+        #expect(HotFilters.reason(infy, two) == nil)
+    }
+
+    @Test func holdingStatusFollowsTheChart() {
+        let t = trade(infy)
+        let ok = HotFilters.check(t, row: row(infy, score: 30), price: 101, baseline: 30, trades: [t], capital: 250_000, maxOpenRiskPercent: 3)
+        #expect(ok.status == .intact && !ok.addSuggested)   // TP1 not booked
+        let bad = HotFilters.check(t, row: row(infy, score: 30, direction: "short", above: false), price: 98, baseline: 30,
+                                   trades: [t], capital: 250_000, maxOpenRiskPercent: 3)
+        #expect(bad.status == .weakening)
+    }
+
+    @Test func addOnlyForASafeStrongerWinnerWithinLimits() {
+        let t = trade(infy, stop: 100, tp1: true)    // TP1 booked, stop at breakeven
+        let add = HotFilters.check(t, row: row(infy, score: 40), price: 104, baseline: 30, trades: [t], capital: 250_000, maxOpenRiskPercent: 3)
+        #expect(add.addSuggested)
+        let notStronger = HotFilters.check(t, row: row(infy, score: 32), price: 104, baseline: 30, trades: [t], capital: 250_000, maxOpenRiskPercent: 3)
+        #expect(!notStronger.addSuggested)
+        let tooBig = HotFilters.check(t, row: row(infy, score: 40), price: 104, baseline: 30, trades: [t], capital: 3_000, maxOpenRiskPercent: 3)
+        #expect(!tooBig.addSuggested && tooBig.addNote?.contains("20%") == true)
+    }
+
+    @Test func quickOnlyPicksAreWait() {
+        var p = HotPick(instrument: infy, direction: "long", reason: "")
+        p.quickScore = 610
+        p.quickOnly = true
+        #expect(p.status == .wait)
+    }
+}

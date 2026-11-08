@@ -85,7 +85,12 @@ struct SettingsView: View {
                 Picker(selection: $settings.hotCandidates) {
                     Text("Top 3").tag(3)
                     Text("Top 5").tag(5)
-                } label: { Label("Full analyses per scan", systemImage: "list.number") }
+                } label: { Label("Quick checks per scan", systemImage: "list.number") }
+                Picker(selection: $settings.hotFullAnalyses) {
+                    Text("Best 1").tag(1)
+                    Text("Best 2").tag(2)
+                    Text("Best 3").tag(3)
+                } label: { Label("Full analyses per scan", systemImage: "list.star") }
                 NavigationLink { HotTradesView() } label: { Label("Open Hot trades", systemImage: "arrow.right.circle") }
             } header: {
                 Text("Hot trades")
