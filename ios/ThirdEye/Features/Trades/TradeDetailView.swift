@@ -298,6 +298,7 @@ extension TradeDetailView {
         }
     }
 
+    @ViewBuilder
     func watchSection(_ t: Trade, price: Double?) -> some View {
         let check = guardian.current(for: t)
         let busy = guardian.working.contains(t.id)
