@@ -8,6 +8,7 @@ struct TradeDetailView: View {
     @Environment(TradeGuardian.self) private var guardian
     @Environment(LiveActivityManager.self) private var live
     @Environment(MonitorStore.self) private var monitor
+    @Environment(FollowUps.self) private var followUps
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -130,6 +131,7 @@ struct TradeDetailView: View {
 
             if t.status == .open {
                 watchSection(t, price: price)
+                thesisSection(t)
             } else if t.status == .upcoming {
                 Section("Trade watch") {
                     Text("Starts when you record your entry: Third Eye then re-checks the reasons for this trade and tells you if they change.")
@@ -266,6 +268,36 @@ extension TradeDetailView {
     }
 
     @ViewBuilder
+    /// Weekly thesis check: a quick check (events, daily chart, next week) on the Fast model.
+    func thesisSection(_ t: Trade) -> some View {
+        Section {
+            if let c = followUps.thesis[t.id] {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(c.title, systemImage: c.advice == .hold ? "checkmark.seal" : c.advice == .reduce ? "exclamationmark.triangle" : "xmark.octagon")
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(c.advice == .hold ? palette.up : c.advice == .reduce ? palette.warning : palette.down)
+                    Text(c.note).font(.caption).foregroundStyle(palette.textSecondary)
+                    Text("\(c.at.formatted(date: .abbreviated, time: .shortened)) · AI $\(String(format: "%.3f", c.costUSD))")
+                        .font(.caption2).foregroundStyle(palette.textSecondary)
+                }
+            } else {
+                Text(t.mode == .real ? "Runs once a week while the app is open." : "Runs automatically for real trades only; you can run it here for a paper trade.")
+                    .font(.caption).foregroundStyle(palette.textSecondary)
+            }
+            Button {
+                Task { await followUps.checkThesis(t, context: .init(market: market, settings: settings, store: analyses)) }
+            } label: {
+                Label(followUps.running.contains(t.id) ? "Checking…" : "Check now (≈ $\(String(format: "%.3f", HotTradesEngine.quickEstimate(settings: settings))))",
+                      systemImage: "arrow.clockwise")
+            }
+            .disabled(followUps.running.contains(t.id))
+        } header: {
+            Text("Weekly thesis check")
+        } footer: {
+            Text("Re-runs three of the ten stages (upcoming events, daily chart, today + 1 week) on your Fast model and compares the score with the analysis at entry: Hold above 620, Reduce or tighten 500–620 or with an event close, Exit below 500 (reversed for shorts). It does not change your plan — you decide.")
+        }
+    }
+
     func watchSection(_ t: Trade, price: Double?) -> some View {
         let check = guardian.current(for: t)
         let busy = guardian.working.contains(t.id)

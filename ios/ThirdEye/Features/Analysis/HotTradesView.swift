@@ -6,6 +6,7 @@ struct HotTradesView: View {
     @Environment(AnalysisStore.self) private var analyses
     @Environment(HotScanStore.self) private var scans
     @Environment(TradeStore.self) private var trades
+    @Environment(FollowUps.self) private var followUps
     @Environment(\.palette) private var palette
     @State private var engine = HotTradesEngine()
     @State private var confirm = false
@@ -48,6 +49,7 @@ struct HotTradesView: View {
 
             if engine.phase != .idle { progressSection }
 
+            followingSection
             if let scan = engine.phase == .idle ? scans.scans.first : engine.scan {
                 if !scan.picks.isEmpty { resultSection(scan) }
                 holdingsSection(scan)
@@ -145,6 +147,46 @@ struct HotTradesView: View {
             Text("\(scan.market.title) · \(scan.profile.title)")
         } footer: {
             Text("Screened \(scan.screened.count) products\(scan.skipped.isEmpty ? "" : ", skipped \(scan.skipped.count)") · cost $\(String(format: "%.2f", scan.costUSD)) · \(scan.startedAt.formatted(date: .abbreviated, time: .shortened))")
+        }
+    }
+
+    @ViewBuilder
+    private var followingSection: some View {
+        let list = followUps.items.filter { $0.state != .dropped || Date().timeIntervalSince($0.lastChecked ?? $0.startedAt) < 3 * 86_400 }
+        if !list.isEmpty {
+            Section {
+                ForEach(list) { f in
+                    let run = f.runID.flatMap { id in analyses.runs.first { $0.id == id } }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(f.instrument.fullSymbol).font(.callout.weight(.semibold))
+                            Chip(text: f.direction == "short" ? "↓" : "↑", color: palette.accent)
+                            switch f.state {
+                            case .following: Chip(text: "FOLLOWING", color: palette.accent)
+                            case .nowValid: Chip(text: "NOW VALID", color: palette.up)
+                            case .dropped: Chip(text: "DROPPED", color: palette.neutral)
+                            }
+                            Spacer()
+                            if followUps.running.contains(f.id) { ProgressView().controlSize(.small) }
+                        }
+                        Text(f.note).font(.caption).foregroundStyle(palette.textSecondary)
+                        HStack {
+                            Text("Since \(f.startedAt.formatted(date: .abbreviated, time: .omitted))\(f.costUSD > 0 ? String(format: " · AI $%.2f", f.costUSD) : "")")
+                                .font(.caption2).foregroundStyle(palette.textSecondary)
+                            Spacer()
+                            if let run {
+                                NavigationLink("Open analysis") { AnalysisReportView(run: run).navigationTitle(run.instrument.symbol) }
+                                    .font(.caption2)
+                            }
+                        }
+                    }
+                    .swipeActions { Button("Stop following", role: .destructive) { followUps.remove(f.id) } }
+                }
+            } header: {
+                Text("Following")
+            } footer: {
+                Text("Once a day (India: after 3:35 PM) a free chart check. If the chart gets stronger: a quick check on the Fast model; if that is strong: one full analysis (max 2 a day). You get a notification when it turns Buy/Sell, or when it is dropped (chart turned against the idea, or \(FollowUps.followDays) days with nothing). AI steps run only while the app is open. Swipe to stop following.")
+            }
         }
     }
 
@@ -277,6 +319,20 @@ struct HotTradesView: View {
                 }
                 if pick.status == .watch, let level = run?.watchLevels?.first {
                     Text(level).font(.caption2).foregroundStyle(palette.accent).lineLimit(2)
+                }
+                if pick.status == .watch {
+                    if followUps.isFollowing(pick.instrument) {
+                        Label("Following", systemImage: "eye.fill").font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
+                    } else {
+                        Button {
+                            let scan = engine.phase == .idle ? scans.scans.first : engine.scan
+                            followUps.follow(pick, profile: scan?.profile ?? settings.hotProfile, screen: scan?.screened ?? [])
+                        } label: {
+                            Label("Follow — tell me when it turns Buy/Sell", systemImage: "eye")
+                                .font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
+                        }
+                        .buttonStyle(.borderless)
+                    }
                 }
             }
         }

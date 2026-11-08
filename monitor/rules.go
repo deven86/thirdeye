@@ -21,6 +21,8 @@ type Memory struct {
 	LastPrice   float64              `json:"lastPrice"`
 	LastCheck   time.Time            `json:"lastCheck"`
 	Fingerprint string               `json:"fingerprint"`
+	ChartAt     time.Time            `json:"chartAt,omitempty"`     // last daily-chart check (chartwatch.go)
+	ChartStatus string               `json:"chartStatus,omitempty"` // intact | stronger | weakened | broken
 }
 
 const (

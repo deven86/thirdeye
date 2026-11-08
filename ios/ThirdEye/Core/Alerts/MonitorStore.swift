@@ -34,9 +34,20 @@ nonisolated struct MonitorWatchTrade: Codable, Hashable, Sendable {
     var realized: Double = 0
     var targets: [Target]
     var levels: [Level]? = nil
+    var baseline: Baseline? = nil
     var completeBy: Date
     var cadenceSeconds: Int
     var updatedAt: Date
+
+    /// The daily chart at entry; the PC re-reads the chart every few hours and alerts when the trade weakens.
+    nonisolated struct Baseline: Codable, Hashable, Sendable {
+        var timeframe: String
+        var vs20: Int?
+        var vs50: Int?
+        var macd: Int?
+        var rsi: Double?
+        var atr: Double?
+    }
 
     /// A chart level the trade's reasons rest on (from the analysis); the PC alerts once when it is crossed.
     nonisolated struct Level: Codable, Hashable, Sendable {
@@ -105,6 +116,9 @@ nonisolated struct MonitorWatchTrade: Codable, Hashable, Sendable {
                        booked: booked.contains($0.stage))
             },
             levels: levels(t),
+            baseline: t.status == .open ? t.watchBaseline.flatMap { b in
+                b.timeframe == .d1 ? Baseline(timeframe: "1d", vs20: b.vs20, vs50: b.vs50, macd: b.macd, rsi: b.rsi, atr: b.atr) : nil
+            } : nil,
             completeBy: t.completeBy, cadenceSeconds: cadence(t.badge), updatedAt: t.updatedAt)
     }
 }

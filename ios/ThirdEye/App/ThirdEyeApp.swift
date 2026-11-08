@@ -16,6 +16,7 @@ struct ThirdEyeApp: App {
     @State private var live = LiveActivityManager.shared
     @State private var upstoxSync = UpstoxSync()
     @State private var extraSearches = ExtraSearchStore()
+    @State private var followUps = FollowUps()
 
     var body: some Scene {
         WindowGroup {
@@ -35,6 +36,7 @@ struct ThirdEyeApp: App {
             .environment(live)
             .environment(upstoxSync)
             .environment(extraSearches)
+            .environment(followUps)
         }
     }
 }
@@ -52,6 +54,7 @@ struct RootView: View {
     @Environment(TradeGuardian.self) private var guardian
     @Environment(LiveActivityManager.self) private var live
     @Environment(UpstoxSync.self) private var upstoxSync
+    @Environment(FollowUps.self) private var followUps
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -105,6 +108,9 @@ struct RootView: View {
             while !Task.isCancelled {
                 await upstoxSync.sync(trades: trades, market: market, settings: settings, auto: true)
                 await guardian.checkDue(trades: trades, market: market, analyses: analyses, settings: settings)
+                // Followed Watch picks (daily) and the weekly thesis check of open trades.
+                await followUps.checkDue(trades: trades.trades, context: .init(market: market, settings: settings, store: analyses),
+                                         allowAI: scenePhase == .active)
                 await monitor.refreshStatus()
                 WidgetPublisher.publish(trades: trades.trades, monitor: monitor)
                 try? await Task.sleep(for: .seconds(300))

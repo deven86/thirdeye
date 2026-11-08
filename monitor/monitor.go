@@ -225,6 +225,11 @@ func (m *Monitor) Tick(ctx context.Context, now time.Time) {
 	if len(lives) > 0 {
 		m.deliverLive(ctx, lives, now)
 	}
+	// Daily-chart check of open trades (every 3 hours per trade while its market is open).
+	if chart := m.chartTick(ctx, now); len(chart) > 0 {
+		m.deliver(ctx, devices, chart, now)
+		alerts = append(alerts, chart...)
+	}
 	m.mu.Lock()
 	m.lastLoopAt = now
 	m.mu.Unlock()

@@ -90,3 +90,21 @@ struct HotFiltersTests {
         #expect(p.status == .wait)
     }
 }
+
+@Suite("Follow-ups")
+struct FollowUpsTests {
+    private func ist(_ s: String) -> Date {
+        let f = DateFormatter(); f.timeZone = TimeZone(identifier: "Asia/Kolkata"); f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.date(from: s)!
+    }
+
+    @Test func indiaFollowChecksOncePerTradingDayAfterTheClose() {
+        var item = FollowItem(instrument: infy, direction: "long", profile: .swing)
+        #expect(!FollowUps.dailyDue(item, now: ist("2026-11-09 14:00")))   // Monday, market open
+        #expect(FollowUps.dailyDue(item, now: ist("2026-11-09 15:40")))    // after the close
+        #expect(!FollowUps.dailyDue(item, now: ist("2026-11-08 16:00")))   // Sunday
+        item.lastChecked = ist("2026-11-09 15:40")
+        #expect(!FollowUps.dailyDue(item, now: ist("2026-11-09 18:00")))   // already checked today
+        #expect(FollowUps.dailyDue(item, now: ist("2026-11-10 15:36")))
+    }
+}

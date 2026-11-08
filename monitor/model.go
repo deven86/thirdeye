@@ -7,30 +7,31 @@ import (
 
 // WatchTrade is what the iPhone app sends for every upcoming or open trade.
 type WatchTrade struct {
-	ID             string    `json:"id"`
-	Symbol         string    `json:"symbol"`
-	Provider       string    `json:"provider"` // binance | twelveData | upstox
-	ProviderKey    string    `json:"providerKey"`
-	Exchange       string    `json:"exchange"`
-	Segment        string    `json:"segment"`
-	Kind           string    `json:"kind"` // crypto, equity, etf, index, future, option, forex, commodity
-	Currency       string    `json:"currency"`
-	Side           string    `json:"side"`   // long | short
-	Status         string    `json:"status"` // upcoming | open
-	Mode           string    `json:"mode"`   // paper | real
-	EntryLow       float64   `json:"entryLow"`
-	EntryHigh      float64   `json:"entryHigh"`
-	Stop           float64   `json:"stop"` // current stop (moves up after TP1)
-	InitialStop    float64   `json:"initialStop"`
-	AvgEntry       *float64  `json:"avgEntry,omitempty"`
-	OpenQuantity   float64   `json:"openQuantity"`
-	ContractSize   float64   `json:"contractSize,omitempty"` // units per 1 of quantity (forex lot 100000); 0 = 1
-	Realized       float64   `json:"realized,omitempty"`     // money already booked, after fees
-	Targets        []Target  `json:"targets"`
-	Levels         []Level   `json:"levels,omitempty"` // key chart levels from the analysis (trade watch)
-	CompleteBy     time.Time `json:"completeBy"`
-	CadenceSeconds int       `json:"cadenceSeconds"`
-	UpdatedAt      time.Time `json:"updatedAt"`
+	ID             string         `json:"id"`
+	Symbol         string         `json:"symbol"`
+	Provider       string         `json:"provider"` // binance | twelveData | upstox
+	ProviderKey    string         `json:"providerKey"`
+	Exchange       string         `json:"exchange"`
+	Segment        string         `json:"segment"`
+	Kind           string         `json:"kind"` // crypto, equity, etf, index, future, option, forex, commodity
+	Currency       string         `json:"currency"`
+	Side           string         `json:"side"`   // long | short
+	Status         string         `json:"status"` // upcoming | open
+	Mode           string         `json:"mode"`   // paper | real
+	EntryLow       float64        `json:"entryLow"`
+	EntryHigh      float64        `json:"entryHigh"`
+	Stop           float64        `json:"stop"` // current stop (moves up after TP1)
+	InitialStop    float64        `json:"initialStop"`
+	AvgEntry       *float64       `json:"avgEntry,omitempty"`
+	OpenQuantity   float64        `json:"openQuantity"`
+	ContractSize   float64        `json:"contractSize,omitempty"` // units per 1 of quantity (forex lot 100000); 0 = 1
+	Realized       float64        `json:"realized,omitempty"`     // money already booked, after fees
+	Targets        []Target       `json:"targets"`
+	Levels         []Level        `json:"levels,omitempty"`   // key chart levels from the analysis (trade watch)
+	Baseline       *WatchBaseline `json:"baseline,omitempty"` // daily chart at entry, for the PC chart check
+	CompleteBy     time.Time      `json:"completeBy"`
+	CadenceSeconds int            `json:"cadenceSeconds"`
+	UpdatedAt      time.Time      `json:"updatedAt"`
 }
 
 // Target is one take-profit step of the plan.
