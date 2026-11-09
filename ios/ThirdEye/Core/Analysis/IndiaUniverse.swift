@@ -19,13 +19,13 @@ nonisolated enum IndiaUniverse: String, CaseIterable, Identifiable, Codable, Sen
 
     var symbols: [String] {
         switch self {
-        case .nifty50: Self.nifty50
-        case .nifty100: Self.nifty50 + Self.next50
-        case .nifty200: Self.nifty50 + Self.next50 + Self.rest200
+        case .nifty50: Self.top50
+        case .nifty100: Self.top50 + Self.next50
+        case .nifty200: Self.top50 + Self.next50 + Self.rest200
         }
     }
 
-    static let nifty50 = [
+    static let top50 = [
         "ADANIENT", "ADANIPORTS", "APOLLOHOSP", "ASIANPAINT", "AXISBANK", "BAJAJ-AUTO", "BAJFINANCE", "BAJAJFINSV", "BEL",
         "BHARTIARTL", "CIPLA", "COALINDIA", "DRREDDY", "EICHERMOT", "ETERNAL", "GRASIM", "HCLTECH", "HDFCBANK", "HDFCLIFE",
         "HINDALCO", "HINDUNILVR", "ICICIBANK", "INDIGO", "INFY", "ITC", "JIOFIN", "JSWSTEEL", "KOTAKBANK", "LT", "M&M",
