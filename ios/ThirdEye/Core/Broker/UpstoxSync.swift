@@ -14,6 +14,8 @@ final class UpstoxSync {
     private(set) var running = false
     private(set) var ignored: Set<String>
     private var snapshot: BrokerSnapshot?
+    /// Cash at Upstox from the last check (kept when a later check couldn't read it, e.g. after midnight).
+    private(set) var funds: BrokerFunds?
 
     private static let ignoredKey = "upstox.ignored"
 
@@ -24,7 +26,7 @@ final class UpstoxSync {
     var attentionCount: Int {
         guard let plan else { return 0 }
         return plan.matches.count + plan.unmatchedFills.count + plan.untracked.count + plan.mismatches.count
-            + plan.stops.filter { $0.brokerStop == nil }.count
+            + plan.stops.filter { $0.brokerStop == nil || $0.overCovered }.count + plan.oversized.count
     }
 
     /// `auto`: called by the app every few minutes; skipped when run less than 10 minutes ago.
@@ -40,6 +42,7 @@ final class UpstoxSync {
         do {
             let snap = try await UpstoxPortfolioClient(accessToken: token).snapshot()
             snapshot = snap
+            if let f = snap.funds { funds = f }
             warnings = snap.warnings
             error = nil
             lastSync = Date()

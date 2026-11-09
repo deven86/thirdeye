@@ -219,13 +219,31 @@ nonisolated enum TradeReviewer {
         user += search
             ? "\n\nSearch the web once or twice for news about \(t.instrument.symbol) since the trade opened. List pages you rely on in \"sources\"."
             : "\n\nNo web access: judge from the chart facts only and say so; \"sources\" must be []."
-        let request = AIRequest(system: system, user: user, maxTokens: 1500, webSearch: search, maxSearches: 2,
+        // Room for the web-search turns plus the full JSON answer (1,500 cut answers off → ParseError).
+        let request = AIRequest(system: system, user: user, maxTokens: 4000, webSearch: search, maxSearches: 2,
                                 jsonSchema: search ? nil : schema)
         do {
             let response = try await ref.provider.chatClient.complete(request, model: ref.modelID, apiKey: key)
-            let obj = try StageParser.extractObject(response.text)
+            var cost = Pricing.cost(response.usage, model: ref.modelID)
+            var obj = try? StageParser.extractObject(response.text)
+            if obj == nil {
+                // Cut off or not JSON: ask once more without web search, with the JSON schema enforced.
+                let base = prompt(t, run: run, baseline: baseline, now: now, check: check,
+                                  pack: FeatureEngine.featurePackJSON(snapshot, instrument: t.instrument), today: Date())
+                let retry = AIRequest(system: system,
+                                      user: base + "\n\nNo web access this time: judge from the chart facts only. Keep every list short. \"sources\" must be [].",
+                                      maxTokens: 3000, webSearch: false, maxSearches: 0, jsonSchema: schema)
+                let second = try await ref.provider.chatClient.complete(retry, model: ref.modelID, apiKey: key)
+                cost += Pricing.cost(second.usage, model: ref.modelID)
+                obj = try? StageParser.extractObject(second.text)
+            }
+            guard let obj else {
+                return .failure(ReviewError(message: "The AI's answer was incomplete twice — tap Ask AI to re-check again."))
+            }
             return .success(validate(obj, trade: t, price: check.price, model: ref.modelID,
-                                     cost: Pricing.cost(response.usage, model: ref.modelID), searched: response.searchedSources))
+                                     cost: cost, searched: response.searchedSources))
+        } catch let e as URLError {
+            return .failure(ReviewError(message: "No connection (\(e.code == .networkConnectionLost || e.code == .notConnectedToInternet ? "network dropped" : "network problem")) — try again when the signal is better."))
         } catch {
             return .failure(ReviewError(message: error.localizedDescription))
         }

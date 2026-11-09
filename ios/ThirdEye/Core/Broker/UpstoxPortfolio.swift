@@ -48,12 +48,19 @@ nonisolated struct BrokerOrder: Hashable, Sendable, Identifiable {
     var status: String          // "scheduled" (after-market order) / "open" …
 }
 
+nonisolated struct BrokerFunds: Hashable, Sendable {
+    var available: Double       // cash free to buy with (equity segment)
+    var used: Double            // blocked by orders and positions
+    var at: Date
+}
+
 nonisolated struct BrokerSnapshot: Sendable {
     var fills: [BrokerFill]
     var positions: [BrokerPosition]
     var stops: [BrokerStop]
     var warnings: [String]
     var orders: [BrokerOrder] = []
+    var funds: BrokerFunds? = nil
 }
 
 nonisolated enum UpstoxPortfolioError: LocalizedError {
@@ -133,7 +140,10 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
         } catch { warnings.append("Orders: \(error.localizedDescription)") }
         do { stops += Self.parseGTT(try await get("/v3/order/gtt")) }
         catch { warnings.append("GTT orders: \(error.localizedDescription)") }
-        return BrokerSnapshot(fills: fills.values.sorted { $0.date < $1.date }, positions: positions, stops: stops, warnings: warnings, orders: orders)
+        // Upstox doesn't serve funds between midnight and 5:30 AM: no warning for that.
+        let funds = try? Self.parseFunds(await get("/v2/user/get-funds-and-margin", query: ["segment": "SEC"]))
+        return BrokerSnapshot(fills: fills.values.sorted { $0.date < $1.date }, positions: positions, stops: stops, warnings: warnings,
+                              orders: orders, funds: funds)
     }
 
     // MARK: Parsing (tolerant: Upstox uses both trading_symbol and tradingsymbol)
@@ -256,17 +266,31 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
         }
     }
 
-    /// Active GTT orders with a STOPLOSS leg.
+    /// Active GTT orders with a STOPLOSS leg. Upstox v3 keeps the status and side on each rule (leg), not on the
+    /// order: a GTT whose stop leg was cancelled, triggered, completed, expired or failed is not a live stop.
+    static let liveGTTLeg: Set<String> = ["scheduled", "pending", "active"]
+
     static func parseGTT(_ data: Any) -> [BrokerStop] {
-        rows(data).compactMap { r in
-            let status = (str(r, "status") ?? "active").lowercased()
-            guard status == "active" || status == "scheduled", let key = str(r, "instrument_token", "instrument_key"),
+        var seen = Set<String>()
+        return rows(data).compactMap { r in
+            if let top = str(r, "status")?.lowercased(), !["active", "scheduled", "pending"].contains(top) { return nil }
+            guard let key = str(r, "instrument_token", "instrument_key"),
                   let rules = r["rules"] as? [[String: Any]],
                   let sl = rules.first(where: { ($0["strategy"] as? String)?.uppercased() == "STOPLOSS" }),
                   let trig = num(sl["trigger_price"]), trig > 0 else { return nil }
-            return BrokerStop(instrumentKey: key, isBuy: (str(r, "transaction_type") ?? "").uppercased() == "BUY",
+            if let legStatus = (sl["status"] as? String)?.lowercased(), !liveGTTLeg.contains(legStatus) { return nil }
+            if let id = str(r, "gtt_order_id"), !seen.insert(id).inserted { return nil }
+            let side = (sl["transaction_type"] as? String) ?? str(r, "transaction_type") ?? ""
+            return BrokerStop(instrumentKey: key, isBuy: side.uppercased() == "BUY",
                               trigger: trig, quantity: num(r["quantity"]) ?? 0, kind: "GTT")
         }
+    }
+
+    /// Cash in the equity segment (Upstox: /v2/user/get-funds-and-margin).
+    static func parseFunds(_ data: Any) -> BrokerFunds? {
+        guard let d = data as? [String: Any], let eq = d["equity"] as? [String: Any],
+              let available = num(eq["available_margin"]) else { return nil }
+        return BrokerFunds(available: available, used: num(eq["used_margin"]) ?? 0, at: Date())
     }
 }
 
@@ -317,6 +341,19 @@ nonisolated enum UpstoxReconciler {
         var mismatches: [Mismatch] = []
         var waiting: [Mismatch] = []       // the gap is an order at Upstox that hasn't filled yet
         var stops: [StopCheck] = []
+        var oversized: [Oversize] = []
+    }
+
+    /// Holding clearly more than the plan's quantity (the risk to the stop grows with it).
+    nonisolated struct Oversize: Hashable, Sendable, Identifiable {
+        var id: UUID { tradeID }
+        var tradeID: UUID
+        var name: String
+        var planned: Double
+        var holding: Double
+        var plannedRisk: Double     // planned quantity × (entry − stop)
+        var risk: Double            // holding × (average entry − stop)
+        var times: Double { planned > 0 ? holding / planned : 0 }
     }
 
     /// Same share on NSE and BSE: Upstox keys are "NSE_EQ|<ISIN>" / "BSE_EQ|<ISIN>", so cash-market products
@@ -410,6 +447,16 @@ nonisolated enum UpstoxReconciler {
                 var m = Mismatch(tradeID: t.id, name: t.instrument.alertName, appQuantity: a, brokerQuantity: b, waitingQuantity: w,
                                  orderNote: orderNotes[key]?.joined(separator: "\n"))
                 if w != 0, abs(b + w - a) < 1e-6 { plan.waiting.append(m) } else { m.waitingQuantity = w; plan.mismatches.append(m) }
+            }
+            let sum = TradeMath.summary(t, lastPrice: nil)
+            if t.plannedQuantity > 0, sum.openQuantity > t.plannedQuantity * 1.25 + 1e-9,
+               !plan.oversized.contains(where: { $0.tradeID == t.id }) {
+                let entry = sum.averageEntry ?? t.plannedEntryMid
+                let size = t.instrument.contractSize
+                plan.oversized.append(Oversize(tradeID: t.id, name: t.instrument.alertName, planned: t.plannedQuantity,
+                                               holding: sum.openQuantity,
+                                               plannedRisk: abs(t.plannedEntryMid - t.stopLoss) * t.plannedQuantity * size,
+                                               risk: abs(entry - t.stopLoss) * sum.openQuantity * size))
             }
             // Nothing held at Upstox yet (order not filled): a stop-loss order can't be placed, so don't nag.
             if abs(b) < 1e-9 { continue }

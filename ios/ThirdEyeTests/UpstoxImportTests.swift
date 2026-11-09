@@ -75,6 +75,27 @@ struct UpstoxParserTests {
         let g = UpstoxPortfolioClient.parseGTT(gtt)
         #expect(g.count == 1 && g[0].trigger == 2940 && g[0].kind == "GTT")
     }
+
+    /// Upstox v3: status and side live on each rule. Cancelled/triggered stop legs are not live stops.
+    @Test func gttV3CancelledLegsAreIgnored() {
+        func row(_ id: String, _ status: String) -> [String: Any] {
+            ["gtt_order_id": id, "instrument_token": trentKey, "quantity": 17, "type": "SINGLE",
+             "rules": [["strategy": "STOPLOSS", "status": status, "trigger_price": 1970, "transaction_type": "SELL"]]]
+        }
+        let data: [String: Any] = ["data": [row("A", "CANCELLED"), row("B", "CANCELLED"), row("C", "TRIGGERED"),
+                                            row("D", "SCHEDULED"), row("D", "SCHEDULED")]]
+        let g = UpstoxPortfolioClient.parseGTT(data)
+        #expect(g.count == 1 && g[0].quantity == 17 && !g[0].isBuy)
+        let buy: [String: Any] = ["data": [["gtt_order_id": "E", "instrument_token": trentKey, "quantity": 2,
+                                            "rules": [["strategy": "STOPLOSS", "status": "PENDING", "trigger_price": 3200, "transaction_type": "BUY"]]]]]
+        #expect(UpstoxPortfolioClient.parseGTT(buy).first?.isBuy == true)
+    }
+
+    @Test func fundsParse() {
+        let f = UpstoxPortfolioClient.parseFunds(["equity": ["available_margin": 15234.5, "used_margin": 34813.8]])
+        #expect(f?.available == 15234.5 && f?.used == 34813.8)
+        #expect(UpstoxPortfolioClient.parseFunds([String: Any]()) == nil)
+    }
 }
 
 @Suite("Upstox reconciler")
@@ -184,6 +205,16 @@ struct UpstoxReconcilerTests {
         let plan = UpstoxReconciler.plan(trades: [t], snapshot: BrokerSnapshot(fills: [], positions: [position(2)], stops: stops, warnings: []))
         let s = try #require(plan.stops.first)
         #expect(s.overCovered && s.orderCount == 3 && s.orderQuantity == 6 && s.firstTrigger == 1355.6)
+    }
+
+    @Test func holdingFarMoreThanPlannedIsFlagged() throws {
+        var t = trade(qty: 2)
+        t.fills[0].quantity = 17
+        let plan = UpstoxReconciler.plan(trades: [t], snapshot: BrokerSnapshot(fills: [], positions: [position(17)], stops: [], warnings: []))
+        let o = try #require(plan.oversized.first)
+        #expect(o.planned == 2 && o.holding == 17 && abs(o.risk - 17 * 115) < 1e-6 && abs(o.plannedRisk - 2 * 115) < 1e-6)
+        let ok = UpstoxReconciler.plan(trades: [trade(qty: 2)], snapshot: BrokerSnapshot(fills: [], positions: [position(2)], stops: [], warnings: []))
+        #expect(ok.oversized.isEmpty)
     }
 
     @Test func placeholderTradeForUntrackedPosition() {

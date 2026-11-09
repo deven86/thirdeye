@@ -33,6 +33,13 @@ struct UpstoxSyncView: View {
                     Label(sync.running ? "Checking Upstox…" : "Check Upstox now", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .disabled(sync.running)
+                if let f = sync.funds {
+                    LabeledContent("Cash free at Upstox") {
+                        Text(px(f.available)).font(.callout.monospacedDigit().weight(.semibold))
+                    }
+                    Text("In use \(px(f.used)) · read \(f.at.formatted(date: .omitted, time: .shortened))")
+                        .font(.caption2).foregroundStyle(palette.textSecondary)
+                }
                 Toggle("Add matching fills automatically", isOn: $settings.autoImportUpstox)
                 if sync.removedDuplicates > 0 {
                     Label("Removed \(sync.removedDuplicates) fill\(sync.removedDuplicates == 1 ? "" : "s") that were counted twice", systemImage: "wand.and.stars")
@@ -41,7 +48,7 @@ struct UpstoxSyncView: View {
                 if let e = sync.error { Text(e).font(.caption).foregroundStyle(palette.warning) }
                 ForEach(sync.warnings, id: \.self) { Text($0).font(.caption2).foregroundStyle(palette.textSecondary) }
             } footer: {
-                Text("Read-only: Third Eye reads your fills (today and the last 30 days), positions, holdings and stop-loss/GTT orders. It never places or changes an order. Checked every 10 minutes while the app is open.")
+                Text("Read-only: Third Eye reads your fills (today and the last 30 days), positions, holdings, cash and stop-loss/GTT orders. It never places or changes an order. Checked every 10 minutes while the app is open.")
             }
 
             if !sync.lastAdded.isEmpty {
@@ -135,6 +142,27 @@ struct UpstoxSyncView: View {
                     }
                 }
 
+                if !plan.oversized.isEmpty {
+                    Section {
+                        ForEach(plan.oversized) { o in
+                            Button { openTrade = o.tradeID } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(o.name).font(.callout.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                                    Label("Planned \(qty(o.planned)) · holding \(qty(o.holding)) (\(String(format: "%.1f", o.times))×)",
+                                          systemImage: "exclamationmark.triangle.fill")
+                                        .font(.caption.weight(.semibold)).foregroundStyle(palette.down)
+                                    Text("Loss if the stop is hit ≈ \(px(o.risk)) instead of the planned \(px(o.plannedRisk)).")
+                                        .font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("More shares than planned")
+                    } footer: {
+                        Text("The plan's quantity comes from your capital and risk per trade. Sell the extra shares at Upstox, or move the stop closer. To trade bigger on purpose, raise capital in Settings so the plan sizes it — don't type a larger quantity at the broker.")
+                    }
+                }
+
                 if !plan.stops.isEmpty {
                     Section {
                         ForEach(plan.stops) { s in
@@ -168,7 +196,7 @@ struct UpstoxSyncView: View {
                     }
                 }
 
-                if plan.matches.isEmpty && plan.untracked.isEmpty && plan.unmatchedFills.isEmpty && plan.mismatches.isEmpty && plan.waiting.isEmpty {
+                if plan.matches.isEmpty && plan.untracked.isEmpty && plan.unmatchedFills.isEmpty && plan.mismatches.isEmpty && plan.waiting.isEmpty && plan.oversized.isEmpty {
                     Section { Label("Third Eye matches your Upstox account.", systemImage: "checkmark.seal").foregroundStyle(palette.up) }
                 }
             }
