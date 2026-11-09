@@ -320,7 +320,7 @@ struct HotTradesView: View {
                 if pick.status == .watch, let level = run?.watchLevels?.first {
                     Text(level).font(.caption2).foregroundStyle(palette.accent).lineLimit(2)
                 }
-                if pick.status == .watch {
+                if pick.status == .watch || pick.status == .wait {
                     if followUps.isFollowing(pick.instrument) {
                         Label("Following", systemImage: "eye.fill").font(.caption.weight(.semibold)).foregroundStyle(palette.accent)
                     } else {
