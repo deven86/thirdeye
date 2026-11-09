@@ -20,6 +20,11 @@ struct HotTradesView: View {
                 Picker("Market", selection: $settings.hotMarket) {
                     ForEach(HotMarket.allCases) { Text($0.title).tag($0) }
                 }
+                if settings.hotMarket == .india {
+                    Picker("Stocks to scan", selection: $settings.hotIndiaUniverse) {
+                        ForEach(IndiaUniverse.allCases) { Text($0.title).tag($0) }
+                    }
+                }
                 Picker("Holding style", selection: $settings.hotProfile) {
                     ForEach(HoldingProfile.allCases.filter { $0 != .equal }) { Text($0.title).tag($0) }
                 }
@@ -61,7 +66,7 @@ struct HotTradesView: View {
                     ForEach(scans.scans.dropFirst().prefix(10)) { s in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(s.market.title).font(.callout)
+                                Text(s.indiaUniverse.map { "India — \($0.title)" } ?? s.market.title).font(.callout)
                                 Text("\(s.startedAt.formatted(date: .abbreviated, time: .shortened)) · \(s.hotTrades.count) hot · \(s.watchList.count) watch · $\(String(format: "%.2f", s.costUSD))")
                                     .font(.caption).foregroundStyle(palette.textSecondary)
                             }
@@ -75,12 +80,13 @@ struct HotTradesView: View {
         }
         .skinScreen()
         .navigationTitle("Hot trades")
-        .confirmationDialog("Run a hot-trades scan on \(settings.hotMarket.title)? \(settings.hotCandidates) quick checks and \(min(settings.hotFullAnalyses, settings.hotCandidates)) full \(settings.hotFullAnalyses == 1 ? "analysis" : "analyses"), estimated cost ≈ $\(estimate), charged to your AI account. Takes a few minutes — keep the app open.",
+        .confirmationDialog("Run a hot-trades scan on \(settings.hotMarket == .india ? settings.hotIndiaUniverse.title + " (NSE)" : settings.hotMarket.title)? \(settings.hotCandidates) quick checks and \(min(settings.hotFullAnalyses, settings.hotCandidates)) full \(settings.hotFullAnalyses == 1 ? "analysis" : "analyses"), estimated cost ≈ $\(estimate), charged to your AI account. Takes a few minutes — keep the app open.",
                             isPresented: $confirm, titleVisibility: .visible) {
             Button("Run scan") {
                 engine.start(market: settings.hotMarket, profile: settings.hotProfile, candidates: settings.hotCandidates,
                              full: settings.hotFullAnalyses, trades: trades.trades,
-                             context: .init(market: market, settings: settings, store: analyses), store: scans)
+                             context: .init(market: market, settings: settings, store: analyses), store: scans,
+                             india: settings.hotIndiaUniverse)
             }
         }
     }
@@ -144,7 +150,7 @@ struct HotTradesView: View {
                 }
             }
         } header: {
-            Text("\(scan.market.title) · \(scan.profile.title)")
+            Text("\(scan.indiaUniverse.map { "India — \($0.title)" } ?? scan.market.title) · \(scan.profile.title)")
         } footer: {
             Text("Screened \(scan.screened.count) products\(scan.skipped.isEmpty ? "" : ", skipped \(scan.skipped.count)") · cost $\(String(format: "%.2f", scan.costUSD)) · \(scan.startedAt.formatted(date: .abbreviated, time: .shortened))")
         }

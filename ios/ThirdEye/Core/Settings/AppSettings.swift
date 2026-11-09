@@ -18,6 +18,7 @@ final class AppSettings {
         static let hotProfile = "settings.hotProfile"
         static let hotCandidates = "settings.hotCandidates"
         static let hotFullAnalyses = "settings.hotFullAnalyses"
+        static let hotIndiaUniverse = "settings.hotIndiaUniverse"
         static let stageReuseHours = "settings.stageReuseHours"
         static let weeklyLossLimitR = "settings.weeklyLossLimitR"
         static let maxOpenRiskPercent = "settings.maxOpenRiskPercent"
@@ -80,6 +81,11 @@ final class AppSettings {
     /// How many shortlisted products get the full 10-stage analysis (3 or 5).
     var hotCandidates: Int {
         didSet { defaults.set(hotCandidates, forKey: Keys.hotCandidates) }
+    }
+
+    /// India hot-trades scan: NIFTY 50, 100 or 200.
+    var hotIndiaUniverse: IndiaUniverse {
+        didSet { defaults.set(hotIndiaUniverse.rawValue, forKey: Keys.hotIndiaUniverse) }
     }
 
     /// How many of the quick-checked picks get the full 10-stage analysis (1–3).
@@ -190,6 +196,7 @@ final class AppSettings {
         hotCandidates = candidates == 5 ? 5 : 3
         let full = defaults.integer(forKey: Keys.hotFullAnalyses)
         hotFullAnalyses = (1...3).contains(full) ? full : 2
+        hotIndiaUniverse = IndiaUniverse(rawValue: defaults.string(forKey: Keys.hotIndiaUniverse) ?? "") ?? .nifty50
         stageReuseHours = defaults.object(forKey: Keys.stageReuseHours) as? Int ?? 12
         let lossLimit = defaults.double(forKey: Keys.weeklyLossLimitR)
         weeklyLossLimitR = lossLimit > 0 ? lossLimit : 3

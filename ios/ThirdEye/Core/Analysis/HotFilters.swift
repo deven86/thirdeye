@@ -4,7 +4,10 @@ import Foundation
 /// None of this changes how a product is scored — it only decides which products reach the AI.
 nonisolated enum HotFilters {
     /// Sectors for the India large-cap list (and stocks you may hold), for the "max 2 trades per sector" rule.
-    static let indiaSectors: [String: String] = [
+    static let indiaSectors: [String: String] = legacySectors.merging(IndiaUniverse.sectors) { _, new in new }
+
+    /// Earlier scan list (kept so trades opened from it still get a sector).
+    private static let legacySectors: [String: String] = [
         "RELIANCE": "Energy", "ONGC": "Energy", "COALINDIA": "Energy", "BPCL": "Energy", "IOC": "Energy",
         "HDFCBANK": "Banks", "ICICIBANK": "Banks", "SBIN": "Banks", "KOTAKBANK": "Banks", "AXISBANK": "Banks",
         "INDUSINDBK": "Banks",

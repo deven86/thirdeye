@@ -12,7 +12,7 @@ nonisolated enum HotMarket: String, CaseIterable, Identifiable, Codable, Sendabl
         case .crypto: "Crypto (top 30 by volume)"
         case .usStocks: "US large caps (30)"
         case .forexMetals: "Forex & metals (12)"
-        case .india: "India large caps (NSE, ~50)"
+        case .india: "India (NSE — NIFTY 50/100/200)"
         }
     }
 
@@ -38,13 +38,6 @@ nonisolated enum HotMarket: String, CaseIterable, Identifiable, Codable, Sendabl
                             "COST", "AVGO", "LLY", "ORCL", "NFLX", "AMD", "CRM", "ADBE", "PEP", "KO", "WMT", "BAC", "DIS", "INTC", "CSCO"]
     static let fxSymbols = ["XAU/USD", "XAG/USD", "EUR/USD", "GBP/USD", "USD/JPY", "USD/INR", "AUD/USD", "USD/CHF", "USD/CAD",
                             "NZD/USD", "EUR/JPY", "GBP/JPY"]
-    /// Large, liquid NSE names (curated; not an official index list — symbols not found are skipped).
-    static let indiaSymbols = ["RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS", "BHARTIARTL", "ITC", "LT", "SBIN", "KOTAKBANK",
-                               "AXISBANK", "HINDUNILVR", "BAJFINANCE", "MARUTI", "SUNPHARMA", "M&M", "HCLTECH", "TITAN", "ULTRACEMCO",
-                               "NTPC", "POWERGRID", "ASIANPAINT", "NESTLEIND", "ONGC", "COALINDIA", "ADANIENT", "ADANIPORTS",
-                               "BAJAJFINSV", "WIPRO", "TECHM", "JSWSTEEL", "TATASTEEL", "GRASIM", "HINDALCO", "CIPLA", "DRREDDY",
-                               "EICHERMOT", "HEROMOTOCO", "BRITANNIA", "APOLLOHOSP", "SBILIFE", "HDFCLIFE", "INDUSINDBK", "BEL",
-                               "TRENT", "SHRIRAMFIN", "BAJAJ-AUTO", "TATACONSUM", "DIVISLAB", "LTIM"]
 }
 
 nonisolated struct ScreenRow: Codable, Hashable, Sendable, Identifiable {
@@ -107,6 +100,8 @@ nonisolated struct HotScan: Codable, Hashable, Sendable, Identifiable {
     var costUSD = 0.0
     var shortlistNote: String? = nil
     var regime: String? = nil
+    /// India scans: which NSE list was covered (nil = the older ~50-name list).
+    var indiaUniverse: IndiaUniverse? = nil
     /// Left out before the scan (held, cooling off, sector full), with the reason.
     var excluded: [String]? = nil
     /// Free chart check of the trades you already have in this market.
@@ -270,9 +265,10 @@ final class HotTradesEngine {
     }
 
     func start(market: HotMarket, profile: HoldingProfile, candidates: Int, full: Int, trades: [Trade],
-               context: AnalysisEngine.Context, store: HotScanStore) {
+               context: AnalysisEngine.Context, store: HotScanStore, india: IndiaUniverse = .nifty50) {
         guard !isRunning else { return }
-        task = Task { await run(market: market, profile: profile, count: candidates, full: full, trades: trades, context: context, store: store) }
+        task = Task { await run(market: market, profile: profile, count: candidates, full: full, trades: trades, context: context,
+                                store: store, india: india) }
     }
 
     func cancel() {
@@ -281,7 +277,7 @@ final class HotTradesEngine {
         phase = .failed("Stopped.")
     }
 
-    private func universe(_ market: HotMarket, store: MarketStore) async throws -> (instruments: [Instrument], skipped: [String]) {
+    private func universe(_ market: HotMarket, store: MarketStore, india: IndiaUniverse) async throws -> (instruments: [Instrument], skipped: [String]) {
         switch market {
         case .crypto:
             // Extra names so that 30 remain after new listings and pegged tokens are screened out.
@@ -300,7 +296,7 @@ final class HotTradesEngine {
             await store.loadUniverse()
             var found: [Instrument] = []
             var missing: [String] = []
-            for sym in HotMarket.indiaSymbols {
+            for sym in india.symbols {
                 if let i = store.index.search(sym, filter: .indiaStocks, limit: 5)
                     .first(where: { $0.symbol.caseInsensitiveCompare(sym) == .orderedSame && $0.exchange == "NSE" }) {
                     found.append(i)
@@ -311,8 +307,9 @@ final class HotTradesEngine {
     }
 
     private func run(market: HotMarket, profile: HoldingProfile, count: Int, full: Int, trades: [Trade],
-                     context: AnalysisEngine.Context, store: HotScanStore) async {
+                     context: AnalysisEngine.Context, store: HotScanStore, india: IndiaUniverse) async {
         var scan = HotScan(market: market, profile: profile)
+        if market == .india { scan.indiaUniverse = india }
         let n = min(max(count, 1), 5)
         let fullCount = min(max(full, 1), 3, n)
         scan.fullAnalyses = fullCount
@@ -321,7 +318,7 @@ final class HotTradesEngine {
         // 1. Universe, minus what you already hold, what is cooling off after a loss and full sectors. Then the code screen.
         var list: [Instrument]
         do {
-            let u = try await universe(market, store: context.market)
+            let u = try await universe(market, store: context.market, india: india)
             list = u.instruments
             scan.skipped = u.skipped
         } catch {

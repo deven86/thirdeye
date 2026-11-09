@@ -164,3 +164,18 @@ struct ThesisAdviceTests {
         #expect(FollowUps.advise(conviction: 600, baseline: 560, event: true, watch: .intact).advice == .reduce)
     }
 }
+
+@Suite("India scan lists")
+struct IndiaUniverseTests {
+    @Test func listsAreCleanAndNested() {
+        #expect(IndiaUniverse.nifty50.symbols.count == 50)
+        #expect(IndiaUniverse.nifty100.symbols.count == 100)
+        #expect(IndiaUniverse.nifty200.symbols.count >= 195)
+        for u in IndiaUniverse.allCases { #expect(Set(u.symbols).count == u.symbols.count, "duplicate in \(u.title)") }
+        #expect(Set(IndiaUniverse.nifty50.symbols).isSubset(of: Set(IndiaUniverse.nifty100.symbols)))
+        #expect(Set(IndiaUniverse.nifty100.symbols).isSubset(of: Set(IndiaUniverse.nifty200.symbols)))
+        for s in IndiaUniverse.nifty200.symbols { #expect(HotFilters.indiaSectors[s] != nil, "no sector for \(s)") }
+        // Trades opened from the earlier list keep their sector.
+        #expect(HotFilters.indiaSectors["LTIM"] == "IT")
+    }
+}
