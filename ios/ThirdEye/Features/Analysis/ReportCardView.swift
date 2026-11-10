@@ -84,6 +84,9 @@ struct ReportCardView: View {
             if settings.extraSearchEnabled {
                 ExtraReportCardSection()
             }
+            if settings.pro.shadow {
+                ShadowReportSection()
+            }
         }.skinRows()
         }
         .skinScreen()
@@ -104,5 +107,63 @@ struct ReportCardView: View {
             Text(title).font(.caption2).foregroundStyle(palette.textSecondary)
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Pro mode → Shadow tracking: the paper picks of both rankings, graded against NIFTY.
+struct ShadowReportSection: View {
+    @Environment(ShadowStore.self) private var shadow
+    @Environment(MarketStore.self) private var market
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        let chart = ShadowTracker.summary(shadow.picks, ranking: "chart")
+        let strength = ShadowTracker.summary(shadow.picks, ranking: "strength")
+        Section {
+            if shadow.picks.isEmpty {
+                Text("Nothing recorded yet. Each India scan of a long-only style records the top \(ShadowTracker.picksPerRanking) of both rankings (at most once every three days), and they are graded 10, 20 and 40 trading days later.")
+                    .font(.callout).foregroundStyle(palette.textSecondary)
+            } else {
+                row("12-month strength", strength)
+                row("Chart score (classic)", chart)
+                LabeledContent("Recorded", value: "\(shadow.batches) scan\(shadow.batches == 1 ? "" : "s") · \(shadow.picks.count) picks")
+                if min(chart.graded10, strength.graded10) < ShadowTracker.minimumForConclusions {
+                    Text("Too few results to judge: about \(ShadowTracker.minimumForConclusions) graded picks per ranking are needed before a difference means anything.")
+                        .font(.caption).foregroundStyle(palette.warning)
+                }
+                Button {
+                    Task { await shadow.gradeDue(market: market, force: true) }
+                } label: {
+                    Label(shadow.isGrading ? "Grading…" : "Grade the picks that are due (\(shadow.pending()))", systemImage: "checkmark.seal")
+                }
+                .disabled(shadow.isGrading || shadow.pending() == 0)
+            }
+        } header: {
+            ProHeader(title: "Shadow tracking")
+        } footer: {
+            Text("Paper only — no money and no AI. Each pick is bought at the next day's open. “vs NIFTY” is its return minus NIFTY 50 over the same days; R uses a stop 2 ATR below the entry and a target at 2R, 40 trading days at most. This shows on your own scans whether ranking by strength keeps doing better than the chart score.")
+        }
+    }
+
+    private func row(_ title: String, _ s: ShadowSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.callout.weight(.semibold))
+            HStack(alignment: .top) {
+                stat("10 days vs NIFTY", s.excess10.map { String(format: "%+.2f%%", $0) } ?? "—", "\(s.graded10) graded", s.excess10)
+                stat("20 days vs NIFTY", s.excess20.map { String(format: "%+.2f%%", $0) } ?? "—", "\(s.graded20) graded", s.excess20)
+                stat("Average result", s.averageR.map { String(format: "%+.2fR", $0) } ?? "—",
+                     s.winPct.map { "\(Int($0.rounded()))% won of \(s.gradedR)" } ?? "\(s.gradedR) graded", s.averageR)
+            }
+        }
+    }
+
+    private func stat(_ title: String, _ value: String, _ sub: String, _ sign: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(value).font(.callout.weight(.semibold).monospacedDigit())
+                .foregroundStyle(sign.map { $0 >= 0 ? palette.up : palette.down } ?? palette.textPrimary)
+            Text(title).font(.caption2).foregroundStyle(palette.textSecondary)
+            Text(sub).font(.caption2).foregroundStyle(palette.textSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

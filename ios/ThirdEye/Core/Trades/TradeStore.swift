@@ -43,6 +43,9 @@ final class TradeStore {
 
     func save(_ trade: Trade) {
         var t = trade
+        // Pro mode → Charges: a fill without fees gets the estimate from the broker's price list. (Estimates are
+        // removed again only when the switch is turned off — see `syncChargeEstimates`.)
+        if ProFlags.stored().charges, let estimated = Charges.applyEstimates(to: t, on: true) { t = estimated }
         t.updatedAt = Date()
         if let i = trades.firstIndex(where: { $0.id == t.id }) { trades[i] = t } else { trades.insert(t, at: 0) }
         persist()
@@ -140,6 +143,22 @@ final class TradeStore {
             t.status = .open
             t.closedAt = nil
         }
+    }
+
+    /// Pro mode → Charges, for every trade: with `on`, fills without fees get the estimate; with it off, earlier
+    /// estimates are removed. Fees you typed are never touched. Returns how many trades changed.
+    @discardableResult
+    func syncChargeEstimates(on: Bool) -> Int {
+        var changed = 0
+        for t in trades {
+            guard var adjusted = Charges.applyEstimates(to: t, on: on) else { continue }
+            adjusted.updatedAt = Date()
+            if let i = trades.firstIndex(where: { $0.id == adjusted.id }) { trades[i] = adjusted }
+            push(adjusted)
+            changed += 1
+        }
+        if changed > 0 { persist() }
+        return changed
     }
 
     func cancel(_ trade: Trade) {

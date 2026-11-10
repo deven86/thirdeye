@@ -7,6 +7,7 @@ struct HotTradesView: View {
     @Environment(HotScanStore.self) private var scans
     @Environment(TradeStore.self) private var trades
     @Environment(FollowUps.self) private var followUps
+    @Environment(ShadowStore.self) private var shadow
     @Environment(\.palette) private var palette
     @State private var engine = HotTradesEngine()
     @State private var confirm = false
@@ -38,6 +39,7 @@ struct HotTradesView: View {
                     Text("Best 3").tag(3)
                 }
                 if let needs = settings.hotMarket.needs { Text(needs).font(.caption).foregroundStyle(palette.textSecondary) }
+                if settings.proMode { proRows }
                 Button {
                     confirm = true
                 } label: {
@@ -86,8 +88,42 @@ struct HotTradesView: View {
                 engine.start(market: settings.hotMarket, profile: settings.hotProfile, candidates: settings.hotCandidates,
                              full: settings.hotFullAnalyses, trades: trades.trades,
                              context: .init(market: market, settings: settings, store: analyses), store: scans,
-                             india: settings.hotIndiaUniverse)
+                             india: settings.hotIndiaUniverse, shadow: settings.pro.shadow ? shadow : nil)
             }
+        }
+    }
+
+    /// Pro mode: what is different about this scan, and the way to the investment list.
+    @ViewBuilder
+    private var proRows: some View {
+        let pro = settings.pro
+        let india = settings.hotMarket == .india
+        let longOnly = !settings.hotMarket.allowsShorts(settings.hotProfile)
+        if india, longOnly, pro.ranking {
+            proNote("Candidates are the 15 strongest stocks over 12 months that are in an uptrend, not the chart score's top 15.")
+        }
+        if pro.market, india || longOnly {
+            proNote("The market line counts every stock scanned\(india ? " and adds NIFTY's own trend" : "").")
+        }
+        if pro.stages {
+            proNote("Quick checks and analyses ask the chart stages three times and use the middle score — a little slower and dearer.")
+        }
+        if pro.invest {
+            NavigationLink {
+                InvestmentListView()
+            } label: {
+                HStack(spacing: 6) {
+                    Label("Monthly investment list", systemImage: "list.star")
+                    ProBadge()
+                }
+            }
+        }
+    }
+
+    private func proNote(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            ProBadge()
+            Text(text).font(.caption).foregroundStyle(palette.textSecondary)
         }
     }
 
@@ -249,6 +285,40 @@ struct HotTradesView: View {
                 }
                 if let regime = scan.regime {
                     Label(regime, systemImage: "globe").font(.caption).foregroundStyle(palette.textSecondary)
+                    if scan.proMarket?.weak == true {
+                        proNote("NIFTY is below its 50-day average: the suggested size of new trades is halved.")
+                    }
+                }
+                if let strong = scan.strengthTop, !strong.isEmpty {
+                    DisclosureGroup {
+                        ForEach(Array(strong.enumerated()), id: \.element.id) { i, row in
+                            HStack(spacing: 8) {
+                                Text("\(i + 1).").font(.caption2.monospacedDigit()).foregroundStyle(palette.textSecondary).frame(width: 22, alignment: .trailing)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(row.instrument.symbol).font(.caption.weight(.semibold))
+                                    if let b = row.strength?.belowHigh {
+                                        Text(b < 0.05 ? "at its 52-week high" : String(format: "%.1f%% below its 52-week high", b))
+                                            .font(.caption2).foregroundStyle(palette.textSecondary)
+                                    }
+                                }
+                                Spacer()
+                                if let m = row.strength?.mom12 {
+                                    Text(String(format: "%+.0f%%", m)).font(.caption.monospacedDigit())
+                                        .foregroundStyle(m >= 0 ? palette.up : palette.down)
+                                }
+                            }
+                        }
+                        Text(scan.ranking == "strength"
+                             ? "The shortlist for this scan came from this list. Strength = the 12-month return with the last month left out; only stocks above their 200-day average with the 50-day above the 200-day are listed. A tilt that worked over 15 years, not a forecast."
+                             : "Shown for comparison — this scan used the chart ranking.")
+                            .font(.caption2).foregroundStyle(palette.textSecondary)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("12-month strength — top \(strong.count)")
+                            ProBadge()
+                        }
+                    }
+                    .font(.caption)
                 }
                 if let note = scan.shortlistNote {
                     Label(note, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.warning)

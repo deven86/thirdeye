@@ -179,6 +179,75 @@ final class AppSettings {
     var showExtraVIX: Bool { extraSearchEnabled && extraVIXSizing }
     var showExtraConflicts: Bool { extraSearchEnabled && extraConflictWarnings }
 
+    // MARK: Pro mode (0.19.0) — off by default; when off, nothing below changes anything in the app.
+
+    /// Main switch. Off = Third Eye works exactly as 0.18.4 did.
+    var proMode: Bool {
+        didSet { defaults.set(proMode, forKey: ProFlags.Key.mode) }
+    }
+
+    /// Charges on every plan and fill, minimum position.
+    var proCharges: Bool {
+        didSet { defaults.set(proCharges, forKey: ProFlags.Key.charges) }
+    }
+
+    /// Stop never under 1.5 ATR, one target at 2R, 8-week limit, one GTT, no half-time exit.
+    var proPlan: Bool {
+        didSet { defaults.set(proPlan, forKey: ProFlags.Key.plan) }
+    }
+
+    var proLadder: ProLadder {
+        didSet { defaults.set(proLadder.rawValue, forKey: ProFlags.Key.ladder) }
+    }
+
+    /// Grade and market in the suggested quantity; the real Upstox account value as capital.
+    var proSizing: Bool {
+        didSet { defaults.set(proSizing, forKey: ProFlags.Key.sizing) }
+    }
+
+    /// India scans ranked by 12-month strength.
+    var proRanking: Bool {
+        didSet { defaults.set(proRanking, forKey: ProFlags.Key.ranking) }
+    }
+
+    /// Paper-track both rankings and grade them.
+    var proShadow: Bool {
+        didSet { defaults.set(proShadow, forKey: ProFlags.Key.shadow) }
+    }
+
+    /// Market line from every stock plus NIFTY's own trend; half size in a weak market.
+    var proMarket: Bool {
+        didSet { defaults.set(proMarket, forKey: ProFlags.Key.market) }
+    }
+
+    /// Monthly investment list.
+    var proInvest: Bool {
+        didSet { defaults.set(proInvest, forKey: ProFlags.Key.invest) }
+    }
+
+    /// Extra facts for the stages, patterns as information only, completed bars, middle of three runs, fundamentals.
+    var proStages: Bool {
+        didSet { defaults.set(proStages, forKey: ProFlags.Key.stages) }
+    }
+
+    /// Leadership and history reused for a month, the sector for a week.
+    var proReuse: Bool {
+        didSet { defaults.set(proReuse, forKey: ProFlags.Key.reuse) }
+    }
+
+    /// A key level counts as broken only on a close.
+    var proWatch: Bool {
+        didSet { defaults.set(proWatch, forKey: ProFlags.Key.watch) }
+    }
+
+    /// The Pro parts that are active right now — everything false while Pro mode is off.
+    var pro: ProFlags {
+        guard proMode else { return .off }
+        return ProFlags(charges: proCharges, plan: proPlan, sizing: proSizing, ranking: proRanking, shadow: proShadow,
+                        market: proMarket, invest: proInvest, stages: proStages, reuse: proReuse, watch: proWatch,
+                        ladder: proLadder)
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         theme = AppTheme(rawValue: defaults.string(forKey: Keys.theme) ?? "") ?? .liquidGlass
@@ -213,6 +282,20 @@ final class AppSettings {
         extraSuggestPercent = defaults.object(forKey: Keys.extraSuggestPercent) as? Double ?? 10
         extraVIXSizing = defaults.object(forKey: Keys.extraVIXSizing) as? Bool ?? true
         extraConflictWarnings = defaults.object(forKey: Keys.extraConflictWarnings) as? Bool ?? true
+        // Pro mode: the main switch is off until you turn it on; its parts are all on when you do.
+        let proPart = { (key: String) in defaults.object(forKey: key) as? Bool ?? true }
+        proMode = defaults.bool(forKey: ProFlags.Key.mode)
+        proCharges = proPart(ProFlags.Key.charges)
+        proPlan = proPart(ProFlags.Key.plan)
+        proLadder = ProLadder(rawValue: defaults.string(forKey: ProFlags.Key.ladder) ?? "") ?? .single
+        proSizing = proPart(ProFlags.Key.sizing)
+        proRanking = proPart(ProFlags.Key.ranking)
+        proShadow = proPart(ProFlags.Key.shadow)
+        proMarket = proPart(ProFlags.Key.market)
+        proInvest = proPart(ProFlags.Key.invest)
+        proStages = proPart(ProFlags.Key.stages)
+        proReuse = proPart(ProFlags.Key.reuse)
+        proWatch = proPart(ProFlags.Key.watch)
         if let data = defaults.data(forKey: Keys.tierAssignments),
            let decoded = try? JSONDecoder().decode([String: ModelRef].self, from: data) {
             var map: [ModelTier: ModelRef] = [:]

@@ -132,6 +132,7 @@ nonisolated enum StageParser {
         for key in ["entry_low", "entry_high", "stop_loss", "holding_days"] {
             if let v = number(obj[key]) { extra[key] = String(v) }
         }
+        if spec.fundamentals { extra.merge(Fundamentals.parse(obj)) { current, _ in current } }
         warnings += ((obj["warnings"] as? [Any]) ?? []).compactMap { $0 as? String }.prefix(5)
 
         return (StageResultCore(score: score, direction: direction, confidence: confidence, summary: summary,

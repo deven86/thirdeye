@@ -122,6 +122,14 @@ struct SkinSnapshotTests {
         await emit("plain-traderows", ThemeHost { SampleTradeRows() }.environment(s))
     }
 
+    /// Pro mode: the settings screen with the PRO mark on every part.
+    @Test func proSettings() async {
+        let s = settings(.none)
+        s.proMode = true
+        await emit("pro-settings", ThemeHost { NavigationStack { ProSettingsView() } }.environment(s).environment(ShadowStore()))
+        s.proMode = false
+    }
+
     @Test func skins() async {
         for (name, skin) in [("aurora", Skin.aurora), ("sunset", .sunset), ("classic", .classic)] {
             let s = settings(skin)

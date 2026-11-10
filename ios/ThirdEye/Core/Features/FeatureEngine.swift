@@ -64,12 +64,18 @@ nonisolated enum FeatureEngine {
 
     static let minimumBars = 30
 
-    static func snapshot(_ c: [Candle], timeframe tf: Timeframe) -> Snapshot? {
+    /// `pro` (Pro mode → Stage facts): candle patterns become information only, an unfinished last bar is kept out of
+    /// volume, patterns and ATR, and the daily pack gains the strength, stretch, room and market facts. Nil = classic.
+    static func snapshot(_ c: [Candle], timeframe tf: Timeframe, pro: ProPack? = nil) -> Snapshot? {
         guard c.count >= minimumBars, let last = c.last else { return nil }
         let p = prefix(tf)
         let closes = c.map(\.close)
         let i = c.count - 1
         var f: [Feature] = []
+        // Bars for volume, candle patterns and ATR: all of them, or (Pro) only the completed ones.
+        let pc: [Candle] = (pro?.lastBarInProgress == true && c.count > minimumBars) ? Array(c.dropLast()) : c
+        let pi = pc.count - 1
+        let plast = pc[pi]
 
         func pct(_ v: Double) -> String { String(format: "%+.2f%%", v) }
         func num(_ v: Double, _ d: Int = 2) -> String { String(format: "%.\(d)f", v) }
@@ -136,8 +142,8 @@ nonisolated enum FeatureEngine {
         }
 
         // Volatility
-        let atr = Indicators.atr(c)
-        if let a = atr[i] {
+        let atr = Indicators.atr(pc)
+        if let a = atr[pi] {
             add("ATR14", .volatility, "Average true range", a, "\(num(a, a < 1 ? 4 : 2)) (\(pct(a / last.close * 100).dropFirst()) of price)")
         }
         let bb = Indicators.bollinger(closes)
@@ -161,24 +167,24 @@ nonisolated enum FeatureEngine {
         }
 
         // Volume
-        let vols = c.map(\.volume)
+        let vols = pc.map(\.volume)
         if vols.contains(where: { $0 > 0 }) {
-            if let avg = Indicators.sma(vols, 20)[i], avg > 0 {
-                let rel = last.volume / avg
-                let up = last.close >= last.open
+            if let avg = Indicators.sma(vols, 20)[pi], avg > 0 {
+                let rel = plast.volume / avg
+                let up = plast.close >= plast.open
                 add("RELVOL20", .volume, "Volume vs 20-bar average", rel, "\(num(rel)) ×",
                     rel >= 1.5 ? (up ? 1 : -1) : 0, rel >= 1.5 ? "Heavy volume on a \(up ? "rising" : "falling") bar" : nil)
             }
-            let obv = Indicators.obv(c)
-            if c.count > 21 {
-                let change = obv[i] - obv[i - 20]
+            let obv = Indicators.obv(pc)
+            if pc.count > 21 {
+                let change = obv[pi] - obv[pi - 20]
                 add("OBV.TREND20", .volume, "On-balance volume (20 bars)", change, change >= 0 ? "Accumulation" : "Distribution",
                     change > 0 ? 1 : change < 0 ? -1 : 0)
             }
         }
 
         // Levels
-        let zones = Levels.zones(c, atr: atr[i])
+        let zones = Levels.zones(c, atr: atr[pi])
         if let s = zones.first(where: { $0.kind == .support }) {
             let dist = (last.close / s.price - 1) * 100
             add("SUPPORT1", .levels, "Nearest support", s.price, "\(num(s.price, decimals(last.close))) · \(pct(-dist)) away · \(s.touches) touches")
@@ -195,18 +201,25 @@ nonisolated enum FeatureEngine {
         }
 
         // Patterns
-        let stats = Patterns.backtest(c)
+        let stats = Patterns.backtest(pc)
         var recent: [(Patterns.Kind, Int)] = []
         for back in 0..<3 {
-            for k in Patterns.detect(c, at: i - back) { recent.append((k, back)) }
+            for k in Patterns.detect(pc, at: pi - back) { recent.append((k, back)) }
         }
         var reported = Set<Patterns.Kind>()
+        // Pro: the stock's own base rate goes next to each pattern, and patterns no longer count as signals.
+        let baseUp = pro != nil ? Patterns.baseRate(pc) : nil
         for (k, back) in recent where k.bias != 0 && reported.insert(k).inserted { // most recent occurrence only
             let s = stats[k]
-            let reliability = s.map { "\(Int(($0.hitRate * 100).rounded()))% worked here (\($0.occurrences) times)" } ?? "no history"
-            add("PAT.\(k.rawValue.uppercased())", .patterns, k.title, s?.hitRate,
-                "\(back == 0 ? "Latest bar" : "\(back) bar\(back > 1 ? "s" : "") ago") · \(reliability)",
-                (s?.occurrences ?? 0) >= 8 && (s?.hitRate ?? 0) >= 0.55 ? k.bias : 0)
+            var reliability = s.map { "\(Int(($0.hitRate * 100).rounded()))% worked here (\($0.occurrences) times)" } ?? "no history"
+            if let baseUp {
+                let base = k.bias > 0 ? baseUp : 1 - baseUp
+                reliability += "; any 5 bars went that way \(Int((base * 100).rounded()))% of the time — information only"
+            }
+            let newest = pro?.lastBarInProgress == true ? "Latest completed bar" : "Latest bar"
+            let when = back == 0 ? newest : "\(back) bar\(back > 1 ? "s" : "") ago"
+            let counts = pro == nil && (s?.occurrences ?? 0) >= 8 && (s?.hitRate ?? 0) >= 0.55
+            add("PAT.\(k.rawValue.uppercased())", .patterns, k.title, s?.hitRate, "\(when) · \(reliability)", counts ? k.bias : 0)
         }
 
         // History (meaningful on daily and longer)
@@ -219,6 +232,10 @@ nonisolated enum FeatureEngine {
                     "\(pct(dd.percent)) (\(dd.peak.formatted(date: .abbreviated, time: .omitted)) → \(dd.trough.formatted(date: .abbreviated, time: .omitted)))",
                     0, dd.recovered == nil ? "Not yet recovered" : nil)
             }
+        }
+
+        if let pro, tf == .d1 {
+            f.append(contentsOf: ProFacts.features(c, prefix: p, zones: zones, atr: atr[pi], pro: pro))
         }
 
         return Snapshot(timeframe: tf, asOf: last.time, bars: c.count, features: f, zones: zones,

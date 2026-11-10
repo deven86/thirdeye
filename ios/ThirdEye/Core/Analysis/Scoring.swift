@@ -131,8 +131,10 @@ nonisolated enum Scoring {
     }
 
     /// Score, checks and verdict. Buy/Sell needs the number in a trade band AND every blocking check passed.
+    /// `eventBlockDays` (Pro plan shape): with an 8-week time limit nearly every stock has results inside the
+    /// holding period, so only an event within this many days blocks; later ones are shown as a warning.
     static func evaluate(stages: [StageResult], plan: TradePlan?, lastCandleAge: TimeInterval?,
-                         profile: HoldingProfile, instrument: Instrument) -> Evaluation {
+                         profile: HoldingProfile, instrument: Instrument, eventBlockDays: Int? = nil) -> Evaluation {
         let c = composite(stages, profile: profile).value
         let band = Verdict(composite: c)
         let side = c >= 500 ? "long" : "short"
@@ -176,7 +178,7 @@ nonisolated enum Scoring {
         // Long holds (positional, long-term) always span a results date, so for them only the next 14 days block.
         let holding = plan?.holdingDays ?? profile.maxHoldingDays
         let longHold: [HoldingProfile] = [.positional, .longTerm, .equal]
-        let blockWindow = longHold.contains(profile) ? min(holding, 14) : holding
+        let blockWindow = eventBlockDays.map { min(holding, $0) } ?? (longHold.contains(profile) ? min(holding, 14) : holding)
         if let s2 = stages.first(where: { $0.stage == 2 && $0.status == .done }) {
             let knowledgeOnly = !s2.usedWebSearch ? " (model knowledge only — verify the date)" : ""
             if let d = s2.extra["next_major_event_days"].flatMap(Int.init), d >= 0 {
@@ -321,15 +323,31 @@ nonisolated enum TradePlanner {
         (nil, 25, "Runner with ATR trailing stop"),
     ]
 
-    static func build(_ p: Proposal, lastPrice: Double, atr: Double?, tick: Double?, stages: Int = 5, now: Date = Date()) -> TradePlan {
+    /// `stages`: 5 or 3 = the classic ladders; 1 or 2 = the Pro shapes (one target at 2R / half at 2R then trail).
+    /// `minStopATR` (Pro): a stop closer than this many ATR is moved out to it. `badge` overrides the badge that
+    /// would follow from the holding days. All three default to the classic behaviour.
+    static func build(_ p: Proposal, lastPrice: Double, atr: Double?, tick: Double?, stages: Int = 5, now: Date = Date(),
+                      minStopATR: Double? = nil, badge: HoldingBadge? = nil) -> TradePlan {
         let long = p.side == "long"
         let lo = min(p.entryLow, p.entryHigh), hi = max(p.entryLow, p.entryHigh)
         let entry = (lo + hi) / 2
-        let risk = abs(entry - p.stopLoss)
+        var stopLoss = p.stopLoss
+        var notes: [String] = []
+        if let minimum = minStopATR, let atr, atr > 0 {
+            let distance = abs(entry - stopLoss)
+            let rightSide = long ? stopLoss < lo : stopLoss > hi
+            let widened = long ? entry - minimum * atr : entry + minimum * atr
+            if rightSide, distance > 0, distance < minimum * atr, widened > 0 {
+                let was = String(format: "%.1f", distance / atr)
+                notes.append("Stop moved from \(FeatureEngine.plain(stopLoss)) (\(was) ATR) out to \(String(format: "%.1f", minimum)) ATR: in tests, closer stops were mostly hit by ordinary daily swings. The quantity is sized to the wider stop, so the money at risk stays the same.")
+                stopLoss = widened
+            }
+        }
+        let risk = abs(entry - stopLoss)
         var issues: [String] = []
 
-        if long && p.stopLoss >= lo { issues.append("Stop-loss is not below the entry zone.") }
-        if !long && p.stopLoss <= hi { issues.append("Stop-loss is not above the entry zone.") }
+        if long && stopLoss >= lo { issues.append("Stop-loss is not below the entry zone.") }
+        if !long && stopLoss <= hi { issues.append("Stop-loss is not above the entry zone.") }
         if risk <= 0 { issues.append("Zero risk distance.") }
         if let atr, atr > 0 {
             if abs(entry - lastPrice) > 3 * atr { issues.append("Entry is more than 3 ATR away from the current price.") }
@@ -345,7 +363,7 @@ nonisolated enum TradePlanner {
             let scale = pow(10, Double(places))
             return (snapped * scale).rounded() / scale
         }
-        let ladder = stages == 3 ? ladder3 : ladder5
+        let ladder = ProPlan.ladder(stages: stages) ?? (stages == 3 ? ladder3 : ladder5)
         let tps = ladder.enumerated().map { i, step -> TakeProfit in
             let price = step.r.map { round(long ? entry + $0 * risk : entry - $0 * risk) }
             return TakeProfit(stage: i + 1, price: price, rMultiple: step.r, bookPercent: step.pct, then: step.then)
@@ -355,11 +373,12 @@ nonisolated enum TradePlanner {
         }
         let days = max(p.holdingDays, 0)
         return TradePlan(side: long ? "long" : "short",
-                         entryLow: round(lo), entryHigh: round(hi), stopLoss: round(p.stopLoss),
+                         entryLow: round(lo), entryHigh: round(hi), stopLoss: round(stopLoss),
                          takeProfits: tps, riskPerUnit: risk, rewardRiskAtTP2: 2,
-                         holdingDays: days, badge: HoldingBadge.from(days: days),
+                         holdingDays: days, badge: badge ?? HoldingBadge.from(days: days),
                          completeBy: Calendar(identifier: .gregorian).date(byAdding: .day, value: max(days, 1), to: now)!,
-                         invalidation: p.invalidation, rationale: p.rationale, issues: issues)
+                         invalidation: p.invalidation, rationale: p.rationale, issues: issues,
+                         notes: notes.isEmpty ? nil : notes)
     }
 }
 

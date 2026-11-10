@@ -18,6 +18,8 @@ struct ThirdEyeApp: App {
     @State private var extraSearches = ExtraSearchStore()
     @State private var followUps = FollowUps()
     @State private var lossStudy = LossStudy()
+    @State private var shadow = ShadowStore()
+    @State private var investments = InvestmentStore()
 
     var body: some Scene {
         WindowGroup {
@@ -39,6 +41,8 @@ struct ThirdEyeApp: App {
             .environment(extraSearches)
             .environment(followUps)
             .environment(lossStudy)
+            .environment(shadow)
+            .environment(investments)
         }
     }
 }
@@ -58,6 +62,7 @@ struct RootView: View {
     @Environment(UpstoxSync.self) private var upstoxSync
     @Environment(FollowUps.self) private var followUps
     @Environment(LossStudy.self) private var lossStudy
+    @Environment(ShadowStore.self) private var shadow
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -94,6 +99,12 @@ struct RootView: View {
             WidgetPublisher.publish(trades: all, monitor: monitor)
             Task { await live.reconcile(all, prices: nil, monitor: monitor) }
         }
+        // Pro mode: switching Charges brings every trade's estimated fees in line (off removes them again);
+        // switching Close-only breaks re-sends the alert wording to the PC.
+        .onChange(of: settings.pro) { old, new in
+            if old.charges != new.charges { trades.syncChargeEstimates(on: new.charges) }
+            if old.watch != new.watch { monitor.scheduleSync(trades.trades) }
+        }
         .onChange(of: market.upstoxTokenExpiry) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .onChange(of: market.hasTwelveDataKey) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .task {
@@ -111,6 +122,9 @@ struct RootView: View {
             guard scenePhase == .active, lock.isUnlocked else { return }
             while !Task.isCancelled {
                 await upstoxSync.sync(trades: trades, market: market, settings: settings, auto: true)
+                // Pro mode (both skipped when it is off): fees for fills that arrived without any, and the paper picks.
+                if settings.pro.charges { trades.syncChargeEstimates(on: true) }
+                if settings.pro.shadow { await shadow.gradeDue(market: market) }
                 await guardian.checkDue(trades: trades, market: market, analyses: analyses, settings: settings)
                 // Followed Watch picks (daily) and the weekly thesis check of open trades.
                 await followUps.checkDue(trades: trades.trades, context: .init(market: market, settings: settings, store: analyses),

@@ -51,6 +51,10 @@ nonisolated struct ScreenRow: Codable, Hashable, Sendable, Identifiable {
     var trend: String? = nil
     /// 20-day return minus the median of the screened list, in points.
     var relativeStrength: Double? = nil
+    // Pro mode only (nil otherwise): 12-month strength, and the price and ATR for the shadow record.
+    var strength: Strength? = nil
+    var price: Double? = nil
+    var atr: Double? = nil
 }
 
 nonisolated struct HotPick: Codable, Hashable, Sendable {
@@ -107,6 +111,12 @@ nonisolated struct HotScan: Codable, Hashable, Sendable, Identifiable {
     /// Free chart check of the trades you already have in this market.
     var holdings: [HoldingCheck]? = nil
     var fullAnalyses: Int? = nil
+    // Pro mode (nil when it was off for this scan)
+    var proMarket: ProMarketState? = nil
+    /// "strength" when the candidates were ranked by 12-month strength instead of the chart score.
+    var ranking: String? = nil
+    /// The strength ranking's top 15 (the chart ranking is `screened`).
+    var strengthTop: [ScreenRow]? = nil
 
     /// Picks whose full analysis passed every check (Buy/Strong Buy/Sell/Strong Sell), best first.
     var hotTrades: [HotPick] { ranked.filter { $0.status == .hot } }
@@ -143,7 +153,8 @@ nonisolated enum HotScreener {
         return Indicators.stdev(rets) < 0.001
     }
 
-    static func row(_ instrument: Instrument, candles: [Candle], allowShorts: Bool) -> ScreenRow? {
+    /// `pro`: also record 12-month strength, the last price and ATR (Pro mode → Ranking / Shadow tracking).
+    static func row(_ instrument: Instrument, candles: [Candle], allowShorts: Bool, pro: Bool = false) -> ScreenRow? {
         guard candles.count >= 60, let snap = FeatureEngine.snapshot(candles, timeframe: .d1) else { return nil }
         let bias = snap.bias
         let lean = bias.bullish - bias.bearish
@@ -177,9 +188,15 @@ nonisolated enum HotScreener {
             case (false, false): trend = "downtrend (below the 50-day average, 50 below 200)"
             }
         }
-        return ScreenRow(instrument: instrument, direction: direction, codeScore: score,
-                         summary: "lean \(lean) · " + parts.joined(separator: "; "),
-                         roc20: v("ROC20"), aboveSMA50: feature("SMA50").map { $0.signal > 0 }, trend: trend)
+        var row = ScreenRow(instrument: instrument, direction: direction, codeScore: score,
+                            summary: "lean \(lean) · " + parts.joined(separator: "; "),
+                            roc20: v("ROC20"), aboveSMA50: feature("SMA50").map { $0.signal > 0 }, trend: trend)
+        if pro {
+            row.strength = ProRanking.strength(candles)
+            row.price = closes.last
+            row.atr = Indicators.atr(candles).last ?? nil
+        }
+        return row
     }
 
     /// Relative strength against the median of the list (market-neutral): strong names for longs, weak for shorts.
@@ -249,11 +266,14 @@ final class HotTradesEngine {
     /// One quick check: stages 2, 6 and 9, all on the Fast model.
     static func quickEstimate(settings: AppSettings) -> Double {
         guard let model = settings.tierAssignments[.fast]?.modelID else { return 0 }
+        let median = settings.pro.stages
         return quickStages.map(StageSpec.spec).reduce(0.0) { total, s in
             let input = s.packs.isEmpty ? 3_000 : 2_500 + 2_000 * s.packs.count
             let searchTokens = s.webSearch ? 12_000 * s.maxSearches : 0
-            return total + Pricing.cost(AIUsage(inputTokens: input + searchTokens, outputTokens: 1_200,
-                                                webSearches: s.webSearch ? s.maxSearches : 0), model: model)
+            // Pro: the chart stages run three times and the middle answer counts.
+            let runs = median && ProStages.medianStages.contains(s.id) ? Double(ProStages.medianRuns) : 1
+            return total + runs * Pricing.cost(AIUsage(inputTokens: input + searchTokens, outputTokens: 1_200,
+                                                       webSearches: s.webSearch ? s.maxSearches : 0), model: model)
         }
     }
 
@@ -265,10 +285,11 @@ final class HotTradesEngine {
     }
 
     func start(market: HotMarket, profile: HoldingProfile, candidates: Int, full: Int, trades: [Trade],
-               context: AnalysisEngine.Context, store: HotScanStore, india: IndiaUniverse = .nifty50) {
+               context: AnalysisEngine.Context, store: HotScanStore, india: IndiaUniverse = .nifty50,
+               shadow: ShadowStore? = nil) {
         guard !isRunning else { return }
         task = Task { await run(market: market, profile: profile, count: candidates, full: full, trades: trades, context: context,
-                                store: store, india: india) }
+                                store: store, india: india, shadow: shadow) }
     }
 
     func cancel() {
@@ -307,7 +328,16 @@ final class HotTradesEngine {
     }
 
     private func run(market: HotMarket, profile: HoldingProfile, count: Int, full: Int, trades: [Trade],
-                     context: AnalysisEngine.Context, store: HotScanStore, india: IndiaUniverse) async {
+                     context: AnalysisEngine.Context, store: HotScanStore, india: IndiaUniverse, shadow: ShadowStore?) async {
+        // Pro mode (all false when it is off — then nothing below differs from the classic scan).
+        let pro = context.settings.pro
+        let allowShorts = market.allowsShorts(profile)
+        // Pro: every stock is screened, not only the rising ones — the market line then counts all of them and the
+        // strength ranking sees strong stocks that are pulling back.
+        let wantAll = pro.market || (market == .india && (pro.ranking || pro.shadow))
+        let wantStrength = wantAll && market == .india
+        var allRows: [ScreenRow] = []
+        var excludedInstruments: [Instrument] = []
         var scan = HotScan(market: market, profile: profile)
         if market == .india { scan.indiaUniverse = india }
         let n = min(max(count, 1), 5)
@@ -330,8 +360,10 @@ final class HotTradesEngine {
         list = list.filter { i in
             guard let why = HotFilters.reason(i, exclusions) else { return true }
             excluded.append("\(i.symbol) — \(why)")
+            excludedInstruments.append(i)
             return false
         }
+        let candidateIDs = Set(list.map(\.id))
         scan.excluded = excluded
         self.scan = scan
         let wanted = market == .crypto ? 30 : list.count
@@ -350,8 +382,11 @@ final class HotTradesEngine {
                 } else {
                     eligible += 1
                     if let r = await Task.detached(priority: .userInitiated, operation: {
-                        HotScreener.row(instrument, candles: candles, allowShorts: market.allowsShorts(profile))
-                    }).value { rows.append(r) }
+                        HotScreener.row(instrument, candles: candles, allowShorts: wantAll || allowShorts, pro: wantStrength)
+                    }).value {
+                        if wantAll { allRows.append(r) }
+                        if allowShorts || r.direction == "long" { rows.append(r) }
+                    }
                 }
             } catch MarketDataError.loginRequired {
                 phase = .failed(MarketDataError.loginRequired.localizedDescription); return
@@ -362,9 +397,47 @@ final class HotTradesEngine {
             }
             try? await Task.sleep(for: pause)
         }
+        if wantStrength {
+            // Stocks left out of the scan (held, cooling off) still count for the market line and the strength table.
+            for instrument in excludedInstruments {
+                if Task.isCancelled { return }
+                guard let candles = try? await context.market.candles(for: instrument, timeframe: .d1),
+                      HotScreener.ineligibility(candles, minimumBars: market.minimumBars, checkPeg: false) == nil else { continue }
+                if let r = await Task.detached(priority: .userInitiated, operation: {
+                    HotScreener.row(instrument, candles: candles, allowShorts: true, pro: true)
+                }).value { allRows.append(r) }
+                try? await Task.sleep(for: pause)
+            }
+        }
         rows = HotScreener.applyRelativeStrength(rows).sorted { $0.codeScore > $1.codeScore }
         scan.screened = rows
         scan.regime = HotScreener.regime(rows, benchmark: market == .crypto ? "BTC/USDT" : nil)
+        if pro.market, wantAll, !allRows.isEmpty {
+            // Counted over every screened stock: a long-only list of rising stocks always looked "broadly rising".
+            scan.regime = HotScreener.regime(allRows, benchmark: market == .crypto ? "BTC/USDT" : nil)
+        }
+        if wantStrength {
+            let table = ProTable.build(allRows, universe: india.title)
+            table?.save()
+            if pro.market {
+                var state = await AnalysisEngine.niftyState(market: context.market)
+                if state == nil, table != nil { state = ProMarketState(at: Date()) }
+                if let table {
+                    state?.breadth = table.breadth
+                    state?.breadthCount = table.count
+                    state?.breadthAt = table.at
+                }
+                scan.proMarket = state
+                if let line = state?.line, !line.isEmpty { scan.regime = line }
+            }
+            if pro.shadow, !allowShorts, let shadow {
+                let chartTop = HotScreener.applyRelativeStrength(allRows.filter { $0.direction == "long" })
+                    .sorted { $0.codeScore > $1.codeScore }
+                shadow.record(chart: Array(chartTop.prefix(ShadowTracker.picksPerRanking)),
+                              strength: Array(ProRanking.ranked(allRows).prefix(ShadowTracker.picksPerRanking)),
+                              universe: india.title)
+            }
+        }
         self.scan = scan
 
         // 1b. Free chart check of the trades you already have in this market (no AI).
@@ -388,11 +461,24 @@ final class HotTradesEngine {
 
         // 2. AI shortlist from the top 15 (Fast tier). Falls back to the chart ranking, and says so.
         phase = .shortlisting
-        let top = Array(rows.prefix(15))
-        var picks = top.prefix(n).map { HotPick(instrument: $0.instrument, direction: $0.direction, reason: "Chart ranking") }
+        var top = Array(rows.prefix(15))
+        var rankingNote = "Chart ranking"
+        if pro.ranking, market == .india, !allowShorts {
+            // Pro: candidates are the strongest stocks over 12 months that are in an uptrend (long-only scans).
+            let strong = ProRanking.ranked(allRows.filter { candidateIDs.contains($0.instrument.id) })
+            scan.strengthTop = Array(strong.prefix(15))
+            if strong.count >= 5 {
+                top = Array(strong.prefix(15))
+                scan.ranking = "strength"
+                rankingNote = "12-month strength ranking"
+            }
+        }
+        let byStrength = scan.ranking == "strength"
+        var picks = top.prefix(n).map { HotPick(instrument: $0.instrument, direction: $0.direction, reason: rankingNote) }
         if let ref = context.settings.tierAssignments[.fast], let key = try? KeychainStore().get(ref.provider.keychainAccount) {
             let request = AIRequest(system: HotPrompts.system,
-                                    user: HotPrompts.user(top, count: n, profile: profile, market: market, regime: scan.regime),
+                                    user: HotPrompts.user(top, count: n, profile: profile, market: market, regime: scan.regime,
+                                                          byStrength: byStrength),
                                     maxTokens: 1500, jsonSchema: HotPrompts.schema(symbols: top.map(\.instrument.symbol)))
             do {
                 let response = try await ref.provider.chatClient.complete(request, model: ref.modelID, apiKey: key)
@@ -405,18 +491,22 @@ final class HotTradesEngine {
                     chosen.append(HotPick(instrument: row.instrument, direction: row.direction, reason: (p["reason"] as? String) ?? ""))
                 }
                 if chosen.isEmpty {
-                    scan.shortlistNote = "The AI shortlist named no product from the list — used the chart ranking instead."
+                    scan.shortlistNote = "The AI shortlist named no product from the list — used the \(rankingNote.lowercased()) instead."
                 } else {
                     for row in top where chosen.count < n && !chosen.contains(where: { $0.instrument.id == row.instrument.id }) {
-                        chosen.append(HotPick(instrument: row.instrument, direction: row.direction, reason: "Chart ranking"))
+                        chosen.append(HotPick(instrument: row.instrument, direction: row.direction, reason: rankingNote))
                     }
                     picks = Array(chosen.prefix(n))
                 }
             } catch {
-                scan.shortlistNote = "AI shortlist unavailable (\(error.localizedDescription)) — used the chart ranking instead."
+                scan.shortlistNote = "AI shortlist unavailable (\(error.localizedDescription)) — used the \(rankingNote.lowercased()) instead."
             }
         } else {
-            scan.shortlistNote = "No Fast model or key — used the chart ranking instead."
+            scan.shortlistNote = "No Fast model or key — used the \(rankingNote.lowercased()) instead."
+        }
+        if pro.ranking, market == .india, !allowShorts, !byStrength {
+            scan.shortlistNote = [scan.shortlistNote, "Pro ranking: fewer than 5 stocks are in a 12-month uptrend, so the chart ranking was used."]
+                .compactMap { $0 }.joined(separator: " ")
         }
         scan.picks = Array(picks)
         self.scan = scan
@@ -482,10 +572,14 @@ extension HotTradesEngine {
         var packs: [Timeframe: String] = [:]
         var ids = Set<String>()
         var last: Double?
+        // Pro mode → Stage facts: the same extra facts, completed bars and middle-of-three runs as the full analysis.
+        let pro = context.settings.pro
+        let proState = pro.stages ? await AnalysisEngine.proMarket(for: instrument, pro: pro, market: context.market) : nil
         for tf in [Timeframe.d1, .h1, .m15] {
             guard let candles = try? await context.market.candles(for: instrument, timeframe: tf) else { continue }
             if tf == .d1 { last = candles.last?.close }
-            if let snap = await Task.detached(priority: .userInitiated, operation: { FeatureEngine.snapshot(candles, timeframe: tf) }).value {
+            let pack: ProPack? = pro.stages ? AnalysisEngine.proPack(candles, timeframe: tf, instrument: instrument, market: proState) : nil
+            if let snap = await Task.detached(priority: .userInitiated, operation: { FeatureEngine.snapshot(candles, timeframe: tf, pro: pack) }).value {
                 packs[tf] = FeatureEngine.featurePackJSON(snap, instrument: instrument)
                 ids.formUnion(snap.features.map(\.id))
             }
@@ -494,10 +588,11 @@ extension HotTradesEngine {
         var results: [StageResult] = []
         var cost = 0.0
         for id in quickStages {
-            let spec = StageSpec.spec(id)
+            let spec = pro.stages ? ProStages.spec(id, profile: profile) : StageSpec.spec(id)
             let prompt = Prompts.user(spec: spec, instrument: instrument, profile: profile, lastPrice: last,
                                       packs: packs, priorStages: [], today: Date())
-            let r = await AnalysisEngine.runStage(spec, prompt: prompt, ref: fast, repairRef: fast, featureIDs: ids)
+            let runs = pro.stages && ProStages.medianStages.contains(id) ? ProStages.medianRuns : 1
+            let r = await AnalysisEngine.runStage(spec, prompt: prompt, ref: fast, repairRef: fast, featureIDs: ids, runs: runs)
             cost += r.costUSD
             results.append(r)
         }
@@ -516,13 +611,23 @@ extension HotTradesEngine {
 nonisolated enum HotPrompts {
     static let system = "You shortlist trade candidates for a deeper analysis, using only the computed chart summaries given. Output only JSON."
 
-    static func user(_ rows: [ScreenRow], count: Int, profile: HoldingProfile, market: HotMarket, regime: String?) -> String {
-        let instructions = """
+    static func user(_ rows: [ScreenRow], count: Int, profile: HoldingProfile, market: HotMarket, regime: String?,
+                     byStrength: Bool = false) -> String {
+        let classic = """
         Pick the \(count) best candidates for a full 10-stage analysis. Prefer clean trends or setups with room to the next level, \
         a direction that fits the market context (or clear relative strength for longs / weakness for shorts), and moves that are \
         not stretched far from the 20-day average. Avoid erratic charts and one-candle spikes. Use each symbol exactly as written. \
         Each reason under 20 words.
         """
+        // Pro ranking: the list is already the strongest 15 over twelve months, all in an uptrend.
+        let strength = """
+        Pick the \(count) best candidates for a full 10-stage analysis. The list is ranked by 12-month strength (the last month \
+        skipped; "12m" below), and every stock on it is in an uptrend: in tests on this market that strength said more about \
+        the next weeks than the short-term chart score did. Prefer the stronger names; pass over one only when its chart is \
+        clearly stretched far above the 20-day average or erratic. A strong stock in an orderly pullback is a good candidate. \
+        Use each symbol exactly as written. Each reason under 20 words.
+        """
+        let instructions = byStrength ? strength : classic
         var lines: [String] = []
         lines.append("Holding profile: \(profile.title) (\(profile.subtitle)). Market: \(market.title).")
         lines.append("Market context: \(regime ?? "not available")")
@@ -532,7 +637,8 @@ nonisolated enum HotPrompts {
         lines.append("Candidates (direction from the chart screen; RS = 20-day return minus the list's median, in points):")
         for r in rows {
             let rs = r.relativeStrength.map { String(format: "%+.1f", $0) } ?? "n/a"
-            lines.append("- \(r.instrument.symbol) [\(r.direction) · score \(Int(r.codeScore.rounded())) · RS \(rs)] \(r.trend ?? "") · \(r.summary)")
+            let m12 = byStrength ? (r.strength.map { String(format: " · 12m %+.0f%%", $0.mom12) } ?? "") : ""
+            lines.append("- \(r.instrument.symbol) [\(r.direction) · score \(Int(r.codeScore.rounded())) · RS \(rs)\(m12)] \(r.trend ?? "") · \(r.summary)")
         }
         return lines.joined(separator: "\n")
     }

@@ -67,7 +67,7 @@ final class TradeGuardian {
         else if let b = run?.watchBaseline, b.timeframe == tf { baseline = b }
         else { baseline = WatchParams(snap, price: t0.fills.first(where: { $0.kind == .entry })?.price ?? price); baselineIsNew = true }
 
-        var result = TradeWatch.check(t0, baseline: baseline, snapshot: snap, price: price, candles: candles)
+        var result = TradeWatch.check(t0, baseline: baseline, snapshot: snap, price: price, candles: candles, pro: settings.pro)
         let previous = current(for: t0)
         let news = TradeWatch.isNews(result, previous: previous)
         let lastAI = t0.lastAIReview?.at ?? .distantPast

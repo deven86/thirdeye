@@ -131,6 +131,7 @@ enum LearningNote {
         md.append("- Models: " + (tiers.isEmpty ? "—" : tiers.joined(separator: " · ")))
         md.append("- Risk per trade \(settings.riskPercent)% · weekly loss limit \(settings.weeklyLossLimitR)R · max open risk \(settings.maxOpenRiskPercent)%")
         md.append("- Hot trades: \(settings.hotMarket == .india ? "India " + settings.hotIndiaUniverse.title : settings.hotMarket.title), \(settings.hotProfile.title), \(settings.hotCandidates) quick checks, best \(settings.hotFullAnalyses) analysed in full")
+        if settings.proMode { md.append("- Pro mode: \(settings.pro.summary)") }
         md.append("\n---\nShare this note to plan improvements. Nothing in it is changed automatically.")
         return md.joined(separator: "\n")
     }

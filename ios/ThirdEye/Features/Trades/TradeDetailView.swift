@@ -88,7 +88,18 @@ struct TradeDetailView: View {
                     }
                     if let pct = s.returnPercent { LabeledContent("Return", value: String(format: "%+.2f%%", pct)) }
                     if let r = s.rMultiple { LabeledContent("R-multiple", value: String(format: "%+.2fR", r)) }
-                    if s.fees > 0 { LabeledContent("Fees", value: money(s.fees, cur)) }
+                    if s.fees > 0 {
+                        if t.fills.contains(where: { $0.feesAuto == true }) {
+                            // Pro mode → Charges: fees estimated from the broker's price list.
+                            LabeledContent {
+                                Text(money(s.fees, cur))
+                            } label: {
+                                HStack(spacing: 6) { Text("Fees · estimated"); ProBadge() }
+                            }
+                        } else {
+                            LabeledContent("Fees", value: money(s.fees, cur))
+                        }
+                    }
                 }
             }
 
@@ -122,6 +133,19 @@ struct TradeDetailView: View {
                 }
                 LabeledContent(t.instrument.contractSize > 1 ? "Planned lots" : "Planned quantity",
                                value: t.plannedQuantity.formatted() + (t.instrument.contractSize > 1 ? " (\((t.plannedQuantity * t.instrument.contractSize).formatted()) units)" : ""))
+                if settings.pro.charges, t.status == .upcoming || t.status == .open, let charges = planCharges(t, s) {
+                    DisclosureGroup {
+                        ProChargeRows(cost: charges.cost, currency: cur, sells: charges.sells)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("Charges for this plan")
+                            ProBadge()
+                            Spacer()
+                            Text("\(Int((charges.cost.shareOfRisk * 100).rounded()))% of risk").font(.callout.monospacedDigit())
+                                .foregroundStyle(charges.cost.tooHigh ? palette.warning : palette.textSecondary)
+                        }
+                    }
+                }
                 Button { editPlan = true } label: { Label("Edit plan", systemImage: "pencil") }
             } header: {
                 Text("Plan")
@@ -150,7 +174,7 @@ struct TradeDetailView: View {
                                 Spacer()
                                 Text("\(f.quantity.formatted()) @ \(plainPrice(f.price))").monospacedDigit()
                             }
-                            Text(f.date.formatted(date: .abbreviated, time: .shortened) + (f.fees > 0 ? " · fees \(money(f.fees, cur))" : "") + (f.note.map { " · \($0)" } ?? ""))
+                            Text(f.date.formatted(date: .abbreviated, time: .shortened) + (f.fees > 0 ? " · \(f.feesAuto == true ? "est. charges" : "fees") \(money(f.fees, cur))" : "") + (f.note.map { " · \($0)" } ?? ""))
                                 .font(.caption).foregroundStyle(palette.textSecondary)
                         }
                         }
@@ -264,6 +288,16 @@ struct TradeDetailView: View {
 }
 
 extension TradeDetailView {
+    /// Pro mode → Charges: what this plan costs at the broker for the quantity entered (or still planned).
+    private func planCharges(_ t: Trade, _ s: TradeMath.Summary) -> (cost: Charges.PlanCost, sells: Int)? {
+        let quantity = s.entryQuantity > 0 ? s.entryQuantity : t.plannedQuantity
+        let sells = max(t.takeProfits.count, 1)
+        let target = t.takeProfits.first(where: { $0.rMultiple == 2 })?.price ?? t.takeProfits.first?.price
+        guard let c = Charges.plan(t.instrument, entry: s.averageEntry ?? t.plannedEntryMid, stop: t.initialStop, target: target,
+                                   quantity: quantity, sells: sells) else { return nil }
+        return (c, sells)
+    }
+
     private func run(_ t: Trade) -> AnalysisRun? {
         t.analysisID.flatMap { id in analyses.runs.first { $0.id == id } }
     }
@@ -441,6 +475,7 @@ struct FillSheet: View {
     @Environment(MonitorStore.self) private var monitor
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var palette
+    @Environment(AppSettings.self) private var settings
     let kind: Kind
     let trade: Trade
     let price: Double?
@@ -469,6 +504,15 @@ struct FillSheet: View {
                     LabeledContent(trade.instrument.contractSize > 1 ? "Lots" : "Quantity") { TextField("0", text: $quantityText).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
                     LabeledContent("Fees & taxes") { TextField("0", text: $feesText).keyboardType(.decimalPad).multilineTextAlignment(.trailing) }
                     DatePicker("When", selection: $date)
+                    if settings.pro.charges, Charges.applies(to: trade.instrument) {
+                        HStack(alignment: .top, spacing: 6) {
+                            ProBadge()
+                            Text(editing?.feesAuto == true
+                                 ? "These fees are an estimate from Upstox's price list. Type the number from your contract note to replace it."
+                                 : "Leave fees empty and they are estimated from Upstox's price list.")
+                                .font(.caption).foregroundStyle(palette.textSecondary)
+                        }
+                    }
                 }
                 if kind == .exit {
                     Section {
@@ -536,6 +580,8 @@ struct FillSheet: View {
         guard let p = num(priceText), let q = num(quantityText) else { return }
         let fees = num(feesText) ?? 0
         if var f = editing {
+            // A fee you type replaces an estimate for good (Pro mode → Charges never touches typed fees).
+            if abs(fees - f.fees) > 0.005 { f.feesAuto = nil }
             f.price = p; f.quantity = q; f.fees = fees; f.date = date
             f.takeProfitStage = kind == .exit ? tpStage : nil
             f.note = kind == .exit && !note.isEmpty ? note : f.note

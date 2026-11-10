@@ -30,6 +30,9 @@ nonisolated enum PlanReplay {
         var longestLosingStreak: Int
         var from: Date
         var to: Date
+        /// Pro plan shape replayed ("single" / "halfTrail"); nil = the classic 5-step ladder. With a Pro shape
+        /// `tp1Pct` is the share that reached the 2R target and `tp2Pct` is 0.
+        var shape: String? = nil
     }
 
     /// Book 30 / 25 / 20 / 15 % at 1R–4R. After each target the stop steps up: breakeven, then 1R, 2R, 3R.
@@ -38,7 +41,13 @@ nonisolated enum PlanReplay {
 
     /// Enter at the close of bar `i`. Conservative: when one bar touches both the stop and a target, the stop
     /// counts first; a gap through the stop fills at the open.
-    static func simulate(_ c: [Candle], entry i: Int, side: Int, risk: Double, horizon: Int, costPct: Double) -> Outcome? {
+    ///
+    /// The last three parameters replay a Pro plan shape instead of the classic ladder: `ladder` = its targets,
+    /// `stopAfter[k]` = where the stop goes (in R from the entry) once target k is booked, `trailR` = after the
+    /// last target, keep the stop this many R behind the best price since entry. Their defaults are the classic rules.
+    static func simulate(_ c: [Candle], entry i: Int, side: Int, risk: Double, horizon: Int, costPct: Double,
+                         ladder: [(r: Double, pct: Double)] = PlanReplay.ladder, stopAfter: [Double]? = nil,
+                         trailR: Double? = nil) -> Outcome? {
         guard risk > 0, i >= 0, i < c.count - 1 else { return nil }
         let e = c[i].close
         let s = Double(side)
@@ -46,6 +55,7 @@ nonisolated enum PlanReplay {
         var remaining = 1.0, realized = 0.0
         var next = 0, bars = 0
         var stoppedBeforeTP1 = false
+        var best = e
         let last = min(i + horizon, c.count - 1)
         var j = i + 1
         while j <= last {
@@ -66,8 +76,16 @@ nonisolated enum PlanReplay {
                 let fill = side > 0 ? max(bar.open, target) : min(bar.open, target)
                 realized += ladder[next].pct * s * (fill - e) / risk
                 remaining -= ladder[next].pct
-                stop = e + s * (ladder[next].r - 1) * risk
+                let stepR = stopAfter.flatMap { next < $0.count ? $0[next] : nil } ?? (ladder[next].r - 1)
+                stop = e + s * stepR * risk
                 next += 1
+            }
+            if remaining <= 1e-9 { break }
+            best = side > 0 ? max(best, bar.high) : min(best, bar.low)
+            if let trailR, next >= ladder.count {
+                // Applies from the next bar on, and only ever tightens.
+                let level = best - s * trailR * risk
+                stop = side > 0 ? max(stop, level) : min(stop, level)
             }
             j += 1
         }
@@ -124,14 +142,25 @@ nonisolated enum PlanReplay {
     }
 
     /// Replays every past bar whose full time limit lies inside the data.
-    static func baseRate(_ c: [Candle], side: String, stopATR: Double, horizon: Int, costPct: Double) -> BaseRate? {
+    static func baseRate(_ c: [Candle], side: String, stopATR: Double, horizon: Int, costPct: Double,
+                         shape: ProLadder? = nil) -> BaseRate? {
         guard stopATR > 0, horizon > 0, c.count > horizon + 30 else { return nil }
         let atr = Indicators.atr(c)
         let s = side == "short" ? -1 : 1
+        // Pro shape: its own targets, the stop to breakeven after 2R, and (half-and-trail) a 3-ATR trail.
+        let rules = shape.map { ProPlan.replay($0) }
+        let trailR: Double? = shape == .halfTrail ? ProPlan.trailATR / stopATR : nil
         var outcomes: [(i: Int, o: Outcome)] = []
         for i in 14..<(c.count - horizon) {
-            guard let a = atr[i], a > 0,
-                  let o = simulate(c, entry: i, side: s, risk: stopATR * a, horizon: horizon, costPct: costPct) else { continue }
+            guard let a = atr[i], a > 0 else { continue }
+            let o: Outcome?
+            if let rules {
+                o = simulate(c, entry: i, side: s, risk: stopATR * a, horizon: horizon, costPct: costPct,
+                             ladder: rules.ladder, stopAfter: rules.stopAfter, trailR: trailR)
+            } else {
+                o = simulate(c, entry: i, side: s, risk: stopATR * a, horizon: horizon, costPct: costPct)
+            }
+            guard let o else { continue }
             outcomes.append((i, o))
         }
         guard outcomes.count >= 20, let firstEntry = outcomes.first, let lastBar = c.last else { return nil }
@@ -155,7 +184,7 @@ nonisolated enum PlanReplay {
                         winPct: Double(outcomes.filter { $0.o.r > 0 }.count) / n,
                         averageR: outcomes.reduce(0) { $0 + $1.o.r } / n,
                         longestLosingStreak: longest,
-                        from: c[firstEntry.i].time, to: lastBar.time)
+                        from: c[firstEntry.i].time, to: lastBar.time, shape: shape?.rawValue)
     }
 
     /// Typical round-trip cost (fees, taxes, spread) in % of price, by market.

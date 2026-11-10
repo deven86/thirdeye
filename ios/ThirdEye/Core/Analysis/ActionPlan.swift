@@ -28,11 +28,23 @@ nonisolated enum ActionPlanner {
         }
     }
 
+    /// The share of capital the What-to-do card risks on this trade: your normal risk × the grade factor, halved
+    /// for an event or volatility warning and (Pro mode → Market line) while NIFTY is below its 50-day average.
+    static func riskPercent(_ run: AnalysisRun, base: Double, pro: ProFlags = .off) -> Double {
+        var pct = base * gradeFactor(run.grade)
+        let eventSoon = run.checks?.contains { $0.id == "event" && !$0.passed } ?? false
+        if eventSoon || !(run.cautions ?? []).isEmpty { pct /= 2 }
+        if pro.market, run.proMarket?.weak == true { pct /= 2 }
+        return pct
+    }
+
     nonisolated struct Inputs: Sendable {
         var capital: Double?           // in the product's currency
         var riskPercent: Double        // normal risk per trade, % of capital
         var paperMode: Bool
         var now: Date = Date()
+        /// Pro parts that are on now (charges, market sizing, close-only breaks). `.off` = the classic card.
+        var pro: ProFlags = .off
     }
 
     static func build(_ run: AnalysisRun, inputs: Inputs) -> ActionPlan {
@@ -55,6 +67,12 @@ nonisolated enum ActionPlanner {
         let entry = plan.entryMid
         let risk = plan.riskPerUnit
         var steps: [ActionPlan.Step] = []
+        // A plan built with the Pro shape (one target at 2R, or half there and a trail) is described by its own
+        // rules, whatever the switch says now. A classic ladder gives nil and the classic text below.
+        let shape = ProPlan.shape(plan.takeProfits)
+        let pro = inputs.pro
+        let mainTarget = shape != nil ? plan.takeProfits.first?.price : plan.takeProfits.first(where: { $0.stage == 2 })?.price
+        let planNotes = plan.notes ?? []
 
         // 1. WHEN and WHERE to enter
         var when: [String] = []
@@ -70,7 +88,7 @@ nonisolated enum ActionPlanner {
         when.append("The plan is valid until \(plan.completeBy.formatted(date: .abbreviated, time: .omitted)).")
         steps.append(.init(id: "when", icon: "clock", title: "When to \(buy)", lines: when))
 
-        steps.append(.init(id: "where", icon: "building.columns", title: "Where", lines: whereLines(i, long: long, plan: plan, px: px)))
+        steps.append(.init(id: "where", icon: "building.columns", title: "Where", lines: whereLines(i, long: long, plan: plan, px: px, shape: shape)))
 
         // 2. HOW MUCH
         let factor = gradeFactor(run.grade)
@@ -78,8 +96,11 @@ nonisolated enum ActionPlanner {
         let cautions = !(run.cautions ?? []).isEmpty
         var riskPct = inputs.riskPercent * factor
         if eventSoon || cautions { riskPct /= 2 }
+        // Pro mode → Market line: half size while NIFTY is below its 50-day average.
+        let weakMarket = pro.market && run.proMarket?.weak == true
+        if weakMarket { riskPct /= 2 }
         var size: [String] = []
-        size.append("Risk \(String(format: "%.2g", riskPct))% of your capital on this trade (your normal \(String(format: "%.2g", inputs.riskPercent))% × \(factor == 1 ? "1 for grade A+" : factor == 0.75 ? "¾ for grade A" : "½ for grade \(run.grade ?? "B")")\(eventSoon || cautions ? ", halved again for the event/volatility warning" : "")).")
+        size.append("Risk \(String(format: "%.2g", riskPct))% of your capital on this trade (your normal \(String(format: "%.2g", inputs.riskPercent))% × \(factor == 1 ? "1 for grade A+" : factor == 0.75 ? "¾ for grade A" : "½ for grade \(run.grade ?? "B")")\(eventSoon || cautions ? ", halved again for the event/volatility warning" : "")\(weakMarket ? ", halved because NIFTY is below its 50-day average" : "")).")
         if let capital = inputs.capital, capital > 0 {
             let riskAmount = capital * riskPct / 100
             let qty = TradeMath.positionSize(capital: capital, riskPercent: riskPct, entry: entry, stop: plan.stopLoss, lotSize: i.lotSize,
@@ -93,6 +114,10 @@ nonisolated enum ActionPlanner {
                 if value > capital {
                     size.append("That is more than your capital: it needs margin/leverage. Without it, buy at most \(Int((capital / entry).rounded(.down))) — the risk is then smaller than planned, which is fine.")
                 }
+                if pro.charges, let cost = Charges.plan(i, entry: entry, stop: plan.stopLoss, target: mainTarget, quantity: qty,
+                                                        sells: max(plan.takeProfits.count, 1)) {
+                    size.append(contentsOf: chargeLines(cost, sells: max(plan.takeProfits.count, 1), amt: amt))
+                }
             } else {
                 size.append("At this stop distance your capital can't take even one \(i.lotSize.map { $0 > 1 ? "lot of \(Int($0))" : "unit" } ?? "unit") within the risk limit — skip this trade or use paper mode.")
             }
@@ -104,32 +129,61 @@ nonisolated enum ActionPlanner {
 
         // 3. STOP
         var stopLines = ["Right after the order fills, place a STOP-LOSS order at \(px(plan.stopLoss)) at your broker (SL-M / stop-market). Never trade without it — app alerts can be late."]
+        if shape != nil, long, i.provider == .upstox, i.kind == .equity || i.kind == .etf, plan.holdingDays >= 1 {
+            stopLines = ["The stop-loss \(px(plan.stopLoss)) is part of your GTT order. After the buy fills, open Orders → GTT and check that the stop-loss leg is active. Never hold the shares without it — app alerts can be late."]
+        }
         stopLines.append("Risk per unit \(px(risk)) = \(String(format: "%.1f", risk / entry * 100))% from entry\(atr.map { $0 > 0 ? String(format: ", %.1f × the normal daily swing (ATR)", risk / $0) : "" } ?? "").")
+        stopLines.append(contentsOf: planNotes.filter { $0.hasPrefix("Stop ") })
         steps.append(.init(id: "stop", icon: "shield.lefthalf.filled", title: "Stop-loss", lines: stopLines))
 
         // 4. TARGETS
         var tpLines: [String] = []
-        for tp in plan.takeProfits {
-            if let p = tp.price {
-                let move = abs(p / entry - 1) * 100
-                tpLines.append("TP\(tp.stage) \(px(p)) (\(tp.rMultiple.map { String(format: "+%gR", $0) } ?? ""), \(String(format: "%.1f", move))%): \(long ? "sell" : "buy back") \(Int(tp.bookPercent))% → \(tp.then.lowercased()).")
+        let closing = long ? "sell" : "buy back"
+        if let shape, let t = mainTarget {
+            let move = String(format: "%.1f", abs(t / entry - 1) * 100)
+            if shape == .single {
+                tpLines.append("Target \(px(t)) (+2R, \(move)%): \(closing) everything — the trade is complete.")
+                tpLines.append("Why one target: in the 15-year test on NIFTY 200 shares, taking everything at 2R earned more than the five-step ladder\(Charges.applies(to: i) ? ", and at Upstox it is one sell (about ₹47 in fixed charges) instead of five (about ₹236)" : "").")
             } else {
-                tpLines.append("TP\(tp.stage) runner (\(Int(tp.bookPercent))%): no fixed price — let it run with a trailing stop.")
+                tpLines.append("TP1 \(px(t)) (+2R, \(move)%): \(closing) half, then move the stop to breakeven (\(px(entry))).")
+                tpLines.append("The other half has no fixed target: it runs with a trailing stop (next step).")
+            }
+        } else {
+            for tp in plan.takeProfits {
+                if let p = tp.price {
+                    let move = abs(p / entry - 1) * 100
+                    tpLines.append("TP\(tp.stage) \(px(p)) (\(tp.rMultiple.map { String(format: "+%gR", $0) } ?? ""), \(String(format: "%.1f", move))%): \(closing) \(Int(tp.bookPercent))% → \(tp.then.lowercased()).")
+                } else {
+                    tpLines.append("TP\(tp.stage) runner (\(Int(tp.bookPercent))%): no fixed price — let it run with a trailing stop.")
+                }
+            }
+            if let tp2 = plan.takeProfits.first(where: { $0.stage == 2 })?.price {
+                tpLines.append("Main target: TP2 \(px(tp2)). Booking TP1 and TP2 already makes the trade clearly profitable even if the rest stops out at TP1.")
             }
         }
-        if let tp2 = plan.takeProfits.first(where: { $0.stage == 2 })?.price {
-            tpLines.append("Main target: TP2 \(px(tp2)). Booking TP1 and TP2 already makes the trade clearly profitable even if the rest stops out at TP1.")
-        }
+        tpLines.append(contentsOf: planNotes.filter { !$0.hasPrefix("Stop ") })
         steps.append(.init(id: "targets", icon: "flag.checkered", title: "Which profit to take", lines: tpLines))
 
         // 5. TRAILING
         var trail: [String] = []
-        trail.append("After TP1: move the stop to breakeven (\(px(entry))) — from then the trade can't lose.")
-        if let tp1 = plan.takeProfits.first(where: { $0.stage == 1 })?.price {
-            trail.append("After TP2: move the stop to TP1 (\(px(tp1))). After each later target, move it to the previous target.")
-        }
-        if let atr, atr > 0 {
-            trail.append("Runner: keep the stop \(px(2.5 * atr)) (2.5 ATR) \(long ? "below the highest high" : "above the lowest low") since entry, and only ever move it \(long ? "up" : "down").")
+        let behind = long ? "below the highest high" : "above the lowest low"
+        if let shape {
+            let trailText = atr.flatMap { $0 > 0 ? "\(px(ProPlan.trailATR * $0)) (3 ATR) \(behind) since entry" : nil } ?? "3 ATR \(behind) since entry"
+            if shape == .single {
+                trail.append("Leave the stop where it is until the target. In the test, moving it to breakeven at +1R cost about a third of the result: ordinary pullbacks took the trade out before the move went on.")
+                trail.append("If you choose to hold past the target instead of selling: stop to breakeven (\(px(entry))) at once, then keep it \(trailText) and only ever move it \(long ? "up" : "down").")
+            } else {
+                trail.append("Before TP1: leave the stop where it is. In the test, moving it to breakeven at +1R cost about a third of the result.")
+                trail.append("After TP1: stop to breakeven (\(px(entry))), then keep it \(trailText) and only ever move it \(long ? "up" : "down").")
+            }
+        } else {
+            trail.append("After TP1: move the stop to breakeven (\(px(entry))) — from then the trade can't lose.")
+            if let tp1 = plan.takeProfits.first(where: { $0.stage == 1 })?.price {
+                trail.append("After TP2: move the stop to TP1 (\(px(tp1))). After each later target, move it to the previous target.")
+            }
+            if let atr, atr > 0 {
+                trail.append("Runner: keep the stop \(px(2.5 * atr)) (2.5 ATR) \(behind) since entry, and only ever move it \(long ? "up" : "down").")
+            }
         }
         trail.append("The trade watch suggests the exact trailing level after you record your entry.")
         steps.append(.init(id: "trail", icon: "arrow.up.and.down.circle", title: "How to trail the profit", lines: trail))
@@ -141,6 +195,9 @@ nonisolated enum ActionPlanner {
         if let s = long ? run.watchBaseline?.support : run.watchBaseline?.resistance,
            (long && s > plan.stopLoss && s < entry) || (!long && s < plan.stopLoss && s > entry) {
             against.append("A close \(long ? "below the support" : "above the resistance") at \(px(s)) is the first warning: halve the position or tighten the stop.")
+        }
+        if pro.watch {
+            against.append("A dip through a level during the \(plan.holdingDays >= 1 ? "day" : "bar") does not count: in the test about half of them closed back above it. The trade watch says \"Broken\" only after a close beyond the level.")
         }
         against.append("If the trade watch says \"Weakened\" while you are at −0.5R or worse, cut half. \"Broken\" → exit.")
         if let capital = inputs.capital, capital > 0 {
@@ -156,18 +213,56 @@ nonisolated enum ActionPlanner {
         var time: [String] = []
         let half = max(plan.holdingDays / 2, 1)
         let halfDate = Calendar(identifier: .gregorian).date(byAdding: .day, value: half, to: run.startedAt) ?? plan.completeBy
-        if plan.holdingDays >= 2 {
+        if shape != nil {
+            // Pro shape: no "too slow" exit at half-time — in the test, cutting slow trades early lowered the result.
+            time.append("Give it the full time. In the test, exiting slow trades early lowered the result: 2R was reached about twice as often within eight weeks as within two.")
+        } else if plan.holdingDays >= 2 {
             time.append("If TP1 isn't reached by \(halfDate.formatted(date: .abbreviated, time: .omitted)), the idea is too slow: tighten the stop to halfway or exit.")
         }
         time.append("Close whatever is left by \(plan.completeBy.formatted(date: .abbreviated, time: .omitted)) and re-analyse if you still like it.")
         if eventSoon, let detail = run.checks?.first(where: { $0.id == "event" })?.detail {
             time.append("Event: \(detail). Book most of the position before it or keep the size small — results can gap past any stop.")
+        } else if shape != nil, let e = run.checks?.first(where: { $0.id == "event" && $0.passed && $0.detail.contains("inside the holding period") }) {
+            time.append("Event: \(e.detail). Decide the day before whether to hold through it — results can gap past any stop.")
         }
         if let c = run.cautions { time.append(contentsOf: c) }
         steps.append(.init(id: "time", icon: "calendar", title: "Time limit", lines: time))
 
-        let headline = "\(verdict.title)\(run.grade.map { " · grade \($0)" } ?? ""): \(buy) \(i.symbol) at \(px(plan.entryLow))–\(px(plan.entryHigh)), stop \(px(plan.stopLoss)), main target \(plan.takeProfits.first(where: { $0.stage == 2 })?.price.map(px) ?? "TP2")."
+        let targetText = shape != nil ? "target \(mainTarget.map(px) ?? "2R") (2R)"
+                                      : "main target \(plan.takeProfits.first(where: { $0.stage == 2 })?.price.map(px) ?? "TP2")"
+        let headline = "\(verdict.title)\(run.grade.map { " · grade \($0)" } ?? ""): \(buy) \(i.symbol) at \(px(plan.entryLow))–\(px(plan.entryHigh)), stop \(px(plan.stopLoss)), \(targetText)."
         return ActionPlan(headline: headline, tone: .trade, steps: steps)
+    }
+
+    /// Pro mode → Charges: what the trade costs at the broker, next to the money at risk.
+    static func chargeLines(_ c: Charges.PlanCost, sells: Int, amt: (Double) -> String) -> [String] {
+        var out: [String] = []
+        let share = Int((c.shareOfRisk * 100).rounded())
+        let limit = Int((Charges.PlanCost.limit * 100).rounded())
+        if c.exact {
+            var line = "Charges (Upstox price list): about \(amt(c.chargesAtStop)) if the stop is hit"
+            if sells > 1 {
+                line += ", about \(amt(c.charges)) if all \(sells) profit steps fill on different days"
+            } else if c.netAtTarget != nil {
+                line += ", about \(amt(c.charges)) at the target"
+            }
+            out.append(line + " — \(share)% of the \(amt(c.riskMoney)) at risk.")
+        } else {
+            out.append("Costs (fees and spread typical for this market): about \(amt(c.chargesAtStop)) — \(share)% of the \(amt(c.riskMoney)) at risk.")
+        }
+        if c.tooHigh {
+            if let v = c.minimumValue, let q = c.minimumQuantity {
+                out.append("That is above \(limit)% of the risk, so the trade starts well behind. At this stop distance the position needs to be about \(amt(v)) (\(Int(q)) shares) for charges to fall to \(limit)% — skip it, or take it only if that size fits your risk limit.")
+            } else if c.exact {
+                out.append("That is above \(limit)% of the risk, and at this stop distance no position size brings it under — the stop is too close for a delivery trade.")
+            } else {
+                out.append("That is above \(limit)% of the risk — the stop is close for what this market costs to trade.")
+            }
+        }
+        if let net = c.netAtTarget, c.riskMoney > 0 {
+            out.append("After charges: about \(net >= 0 ? "+" : "−")\(amt(abs(net))) at the target (\(String(format: "%+.2f", net / c.riskMoney))R) and −\(amt(abs(c.netAtStop))) at the stop (\(String(format: "%+.2f", c.netAtStop / c.riskMoney))R).")
+        }
+        return out
     }
 
     private static func waitPlan(_ run: AnalysisRun, plan: TradePlan?, px: (Double) -> String) -> ActionPlan {
@@ -204,12 +299,26 @@ nonisolated enum ActionPlanner {
                           tone: .wait, steps: steps)
     }
 
-    private static func whereLines(_ i: Instrument, long: Bool, plan: TradePlan, px: (Double) -> String) -> [String] {
+    private static func whereLines(_ i: Instrument, long: Bool, plan: TradePlan, px: (Double) -> String,
+                                   shape: ProLadder? = nil) -> [String] {
         let intraday = plan.holdingDays < 1 || plan.badge == .intraday || plan.badge == .scalp
         switch i.provider {
         case .upstox:
             switch i.kind {
             case .equity, .etf:
+                // Pro shape: one GTT order carries the entry, the stop and the target.
+                if let shape, long, !intraday, let target = plan.takeProfits.first?.price, plan.entryMid > 0 {
+                    let stopPct = String(format: "%.2f", abs(plan.entryMid - plan.stopLoss) / plan.entryMid * 100)
+                    let targetPct = String(format: "%.2f", abs(target - plan.entryMid) / plan.entryMid * 100)
+                    var lines = ["Upstox app → \(i.symbol) → Buy → GTT → Delivery → price \(px(plan.entryMid)) → choose “Stop-loss and Target”: stop-loss \(stopPct)% (\(px(plan.stopLoss))) and target \(targetPct)% (\(px(target))). Upstox asks for them in percent — check the rupee levels on the review screen before you submit."]
+                    if shape == .single {
+                        lines.append("One order carries the entry, the stop and the target; when the target or the stop fills, the other leg is cancelled. One sell instead of five also means one set of charges.")
+                    } else {
+                        lines.append("Half-and-trail needs two GTT orders of half the quantity each: one with stop-loss and target as above, one with the stop-loss only (that half is the runner you trail by hand).")
+                    }
+                    lines.append("Bought with a normal order instead? Add the stop as a GTT sell (trigger \(px(plan.stopLoss))) at once and a sell limit at \(px(target)); when one fills, cancel the other yourself.")
+                    return lines
+                }
                 return [intraday
                         ? "Upstox app → \(i.symbol) → \(long ? "Buy" : "Sell") → Intraday → Limit \(px(plan.entryMid)). Intraday positions are squared off by the broker before the close."
                         : "Upstox app → \(i.symbol) → Buy → Delivery → Limit \(px(plan.entryMid)).",

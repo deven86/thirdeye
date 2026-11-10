@@ -61,15 +61,23 @@ nonisolated struct MonitorWatchTrade: Codable, Hashable, Sendable {
 
     /// Key support/resistance from the trade watch baseline. Support below a long only matters above the stop
     /// (otherwise the stop alert covers it); the same for resistance above a short.
-    static func levels(_ t: Trade) -> [Level]? {
+    ///
+    /// `closeOnly` (Pro mode → Close-only breaks): the PC sees the price cross during the day, which is not a break
+    /// yet — the alert then says so and is not urgent. The wording is written here, so the PC needs no update.
+    static func levels(_ t: Trade, closeOnly: Bool = false) -> [Level]? {
         guard t.status == .open, let b = t.watchBaseline else { return nil }
         var out: [Level] = []
         let sym = t.instrument.symbol
+        let bar = b.timeframe == .d1 ? "day" : "bar"
         if t.isLong {
             if let s = b.support, s > t.stopLoss {
-                out.append(Level(key: "support", price: s, above: false, title: "⚠️ \(sym) · key support broken",
-                                 body: "Traded below \(FeatureEngine.plain(s)), the support the long case rested on. Open Third Eye for the trade watch and AI re-check; consider exiting or tightening the stop.",
-                                 urgent: true))
+                out.append(closeOnly
+                    ? Level(key: "support", price: s, above: false, title: "👁 \(sym) · below key support (not confirmed)",
+                            body: "Traded below \(FeatureEngine.plain(s)), the support the long case rested on. It only counts if the \(bar) closes below it — about half of such dips close back above. Keep the stop where it is and check Third Eye after the close.",
+                            urgent: false)
+                    : Level(key: "support", price: s, above: false, title: "⚠️ \(sym) · key support broken",
+                            body: "Traded below \(FeatureEngine.plain(s)), the support the long case rested on. Open Third Eye for the trade watch and AI re-check; consider exiting or tightening the stop.",
+                            urgent: true))
             }
             if let r = b.resistance {
                 out.append(Level(key: "breakout", price: r, above: true, title: "📈 \(sym) · broke above resistance",
@@ -77,9 +85,13 @@ nonisolated struct MonitorWatchTrade: Codable, Hashable, Sendable {
             }
         } else {
             if let r = b.resistance, r < t.stopLoss {
-                out.append(Level(key: "resistance", price: r, above: true, title: "⚠️ \(sym) · key resistance broken",
-                                 body: "Traded above \(FeatureEngine.plain(r)), the resistance the short case rested on. Open Third Eye for the trade watch and AI re-check; consider exiting or tightening the stop.",
-                                 urgent: true))
+                out.append(closeOnly
+                    ? Level(key: "resistance", price: r, above: true, title: "👁 \(sym) · above key resistance (not confirmed)",
+                            body: "Traded above \(FeatureEngine.plain(r)), the resistance the short case rested on. It only counts if the \(bar) closes above it — about half of such spikes close back below. Keep the stop where it is and check Third Eye after the close.",
+                            urgent: false)
+                    : Level(key: "resistance", price: r, above: true, title: "⚠️ \(sym) · key resistance broken",
+                            body: "Traded above \(FeatureEngine.plain(r)), the resistance the short case rested on. Open Third Eye for the trade watch and AI re-check; consider exiting or tightening the stop.",
+                            urgent: true))
             }
             if let s = b.support {
                 out.append(Level(key: "breakout", price: s, above: false, title: "📉 \(sym) · broke below support",
@@ -115,7 +127,7 @@ nonisolated struct MonitorWatchTrade: Codable, Hashable, Sendable {
                 Target(stage: $0.stage, price: $0.price.flatMap { $0 > 0 ? $0 : nil }, r: $0.rMultiple, bookPercent: $0.bookPercent, then: $0.then,
                        booked: booked.contains($0.stage))
             },
-            levels: levels(t),
+            levels: levels(t, closeOnly: ProFlags.stored().watch),
             baseline: t.status == .open ? t.watchBaseline.flatMap { b in
                 b.timeframe == .d1 ? Baseline(timeframe: "1d", vs20: b.vs20, vs50: b.vs50, macd: b.macd, rsi: b.rsi, atr: b.atr) : nil
             } : nil,

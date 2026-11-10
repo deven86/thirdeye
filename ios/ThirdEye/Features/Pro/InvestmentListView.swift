@@ -1,0 +1,236 @@
+import SwiftUI
+
+/// Pro mode → Investment list: the strongest NIFTY 200 stocks over twelve months, rebuilt once a month in code
+/// (no AI), with a fundamentals check per stock when you ask for one, and its result next to NIFTY 50.
+struct InvestmentListView: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(MarketStore.self) private var market
+    @Environment(InvestmentStore.self) private var store
+    @Environment(\.palette) private var palette
+    @Environment(\.openURL) private var openURL
+    @State private var confirmCheck: InvestmentEntry?
+
+    private let universe = IndiaUniverse.nifty200
+    private var estimate: Double { InvestmentStore.fundamentalsEstimate(settings: settings) }
+
+    var body: some View {
+        List { Group {
+            buildSection
+            if let list = store.latest {
+                returnSection(list)
+                listSection(list)
+            }
+            if store.lists.count > 1 { earlierSection }
+            Section("Read this first") {
+                note("This is a list to research from, not a recommendation to buy. Third Eye is a personal analytical tool, not investment advice.")
+                note("Ranking by 12-month strength worked over 15 years of NIFTY 200 prices: the top 15 beat the average stock in the following weeks, in each third of the period. It is weakest among the 50 largest shares and strongest in the rest of the 200.")
+                note("It also has bad years. NSE's own Nifty200 Momentum 30 index, built on the same idea, returned about 16.8% a year since 2005 and about 7% a year over the last five years, and fell about 9% in the year to October 2026.")
+                note("Strong stocks fall hardest when the market turns. Spread the money over many names, keep any one of them small, and check the fundamentals before buying.")
+            }
+        }.skinRows()
+        }
+        .skinScreen()
+        .navigationTitle("Investment list")
+        .confirmationDialog(confirmCheck.map { "Check the fundamentals of \($0.instrument.symbol)? One AI call on your Balanced model with web search, about $\(String(format: "%.2f", estimate)), charged to your AI account." } ?? "",
+                            isPresented: Binding(get: { confirmCheck != nil }, set: { if !$0 { confirmCheck = nil } }),
+                            titleVisibility: .visible) {
+            Button("Check fundamentals") {
+                guard let entry = confirmCheck, let list = store.latest else { return }
+                Task { await store.checkFundamentals(listID: list.id, instrumentID: entry.instrument.id, settings: settings) }
+            }
+        }
+        .task {
+            if let list = store.latest, store.returns[list.id] == nil { await store.refreshReturns(list, market: market) }
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(palette.textSecondary)
+    }
+
+    // MARK: Build
+
+    private var buildSection: some View {
+        Section {
+            if case .screening(let done, let total) = store.phase {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("Reading charts \(done + 1) of \(total)…")
+                }
+                Button("Stop", role: .destructive) { store.cancel() }
+            } else {
+                Button {
+                    store.build(universe: universe, market: market)
+                } label: {
+                    Label(InvestmentBuilder.isDue(store.latest) ? "Build this month's list" : "Rebuild this month's list", systemImage: "list.star")
+                        .font(.body.weight(.semibold))
+                }
+                .disabled(!market.upstoxLoggedIn)
+                if !market.upstoxLoggedIn {
+                    Text("Needs Upstox logged in today (Settings → Market Data).").font(.caption).foregroundStyle(palette.textSecondary)
+                }
+            }
+            if case .failed(let message) = store.phase {
+                Label(message, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(palette.warning)
+            }
+        } header: {
+            ProHeader(title: "\(universe.title) · strongest 15")
+        } footer: {
+            Text("Free: code reads the daily chart of every \(universe.title) share (about two minutes) and keeps the \(InvestmentBuilder.size) with the highest 12-month return (the last month left out) among those above their 200-day average with the 50-day above the 200-day. One list a month is enough — in the test the list was changed monthly.")
+        }
+    }
+
+    // MARK: Result since the list
+
+    @ViewBuilder
+    private func returnSection(_ list: InvestmentList) -> some View {
+        Section {
+            if let r = store.returns[list.id] {
+                LabeledContent("The list (equal amounts)") {
+                    Text(String(format: "%+.2f%%", r.listPct)).monospacedDigit().foregroundStyle(r.listPct >= 0 ? palette.up : palette.down)
+                }
+                LabeledContent("NIFTY 50") {
+                    Text(r.niftyPct.map { String(format: "%+.2f%%", $0) } ?? "—").monospacedDigit()
+                }
+                if let n = r.niftyPct {
+                    LabeledContent("Difference") {
+                        Text(String(format: "%+.2f points", r.listPct - n)).monospacedDigit()
+                            .foregroundStyle(r.listPct - n >= 0 ? palette.up : palette.down)
+                    }
+                }
+            } else {
+                Text(store.updatingReturns ? "Reading prices…" : "Prices not read yet.").font(.callout).foregroundStyle(palette.textSecondary)
+            }
+            Button {
+                Task { await store.refreshReturns(list, market: market) }
+            } label: {
+                Label(store.updatingReturns ? "Updating…" : "Update prices", systemImage: "arrow.clockwise")
+            }
+            .disabled(store.updatingReturns || !market.upstoxLoggedIn)
+        } header: {
+            Text("Since \(list.at.formatted(date: .abbreviated, time: .omitted))")
+        } footer: {
+            Text("Price change only, before charges and dividends, from the prices on the day the list was made. A few weeks say nothing — judge it over many months.")
+        }
+    }
+
+    // MARK: The list
+
+    private func listSection(_ list: InvestmentList) -> some View {
+        Section {
+            ForEach(list.entries) { e in
+                entryRow(e, change: store.returns[list.id]?.byStock[e.instrument.id])
+            }
+        } header: {
+            Text("\(list.universe) · \(list.at.formatted(date: .abbreviated, time: .omitted))")
+        } footer: {
+            Text("\(list.inUptrend) of \(list.screened) shares were in an uptrend. “12 m” is the return from twelve months ago to one month ago. A fundamentals check costs about $\(String(format: "%.2f", estimate)) per stock and is kept for \(Int(InvestmentBuilder.fundamentalsMaxAgeDays)) days.")
+        }
+    }
+
+    private func entryRow(_ e: InvestmentEntry, change: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(e.rank).").font(.callout.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(e.instrument.symbol).font(.callout.weight(.semibold))
+                    Text([e.sector, e.belowHigh.map { $0 < 0.05 ? "at its 52-week high" : String(format: "%.1f%% below its high", $0) }]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.caption2).foregroundStyle(palette.textSecondary)
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(String(format: "12 m %+.0f%%", e.mom12)).font(.callout.monospacedDigit())
+                    if let change {
+                        Text(String(format: "since %+.1f%%", change)).font(.caption2.monospacedDigit())
+                            .foregroundStyle(change >= 0 ? palette.up : palette.down)
+                    } else {
+                        Text("at \(plainPrice(e.price))").font(.caption2.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                    }
+                }
+            }
+            fundamentals(e)
+        }
+    }
+
+    @ViewBuilder
+    private func fundamentals(_ e: InvestmentEntry) -> some View {
+        let id = e.instrument.id
+        if store.checking.contains(id) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Checking fundamentals…").font(.caption).foregroundStyle(palette.textSecondary)
+            }
+        } else if let values = e.fundamentals, let at = e.fundamentalsAt {
+            DisclosureGroup {
+                let rows = Fundamentals.rows(values)
+                if rows.isEmpty {
+                    Text("No figures were found on the pages read.").font(.caption).foregroundStyle(palette.textSecondary)
+                }
+                ForEach(rows.indices, id: \.self) { n in
+                    HStack {
+                        Text(rows[n].label).font(.caption).foregroundStyle(palette.textSecondary)
+                        Spacer()
+                        Text(rows[n].value).font(.caption.monospacedDigit())
+                    }
+                }
+                if let asOf = Fundamentals.asOf(values) {
+                    Text("Figures for \(asOf)").font(.caption2).foregroundStyle(palette.textSecondary)
+                }
+                if let text = e.fundamentalsNote, !text.isEmpty { Text(text).font(.caption) }
+                if e.fundamentalsSearched == false {
+                    Label("From the model's memory, not a live search — the figures may be out of date.", systemImage: "exclamationmark.triangle")
+                        .font(.caption2).foregroundStyle(palette.warning)
+                }
+                ForEach(e.sources ?? [], id: \.self) { s in
+                    Button {
+                        if let url = URL(string: s.url) { openURL(url) }
+                    } label: {
+                        Text(s.title).font(.caption2).multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.borderless)
+                }
+                Text("Checked \(at.formatted(date: .abbreviated, time: .omitted))\(e.fundamentalsCost.map { String(format: " · $%.3f", $0) } ?? ""). AI-read figures can be wrong — confirm them in the company's own results.")
+                    .font(.caption2).foregroundStyle(palette.textSecondary)
+            } label: {
+                Text("Fundamentals\(e.fundamentalsScore.map { " · leadership & governance score \($0)" } ?? "")")
+                    .font(.caption.weight(.semibold))
+            }
+        } else {
+            Button {
+                confirmCheck = e
+            } label: {
+                Label("Check fundamentals", systemImage: "doc.text.magnifyingglass").font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
+            if let error = store.errors[id] {
+                Text(error).font(.caption2).foregroundStyle(palette.warning)
+            }
+        }
+    }
+
+    // MARK: Earlier lists
+
+    private var earlierSection: some View {
+        Section("Earlier lists") {
+            ForEach(store.lists.dropFirst()) { list in
+                DisclosureGroup {
+                    ForEach(list.entries) { e in
+                        HStack {
+                            Text("\(e.rank). \(e.instrument.symbol)").font(.caption)
+                            Spacer()
+                            Text(String(format: "12 m %+.0f%% · at %@", e.mom12, plainPrice(e.price))).font(.caption2.monospacedDigit())
+                                .foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(list.at.formatted(date: .abbreviated, time: .omitted)).font(.callout)
+                        Text(list.entries.prefix(5).map(\.instrument.symbol).joined(separator: ", ") + "…")
+                            .font(.caption2).foregroundStyle(palette.textSecondary)
+                    }
+                }
+            }
+        }
+    }
+}

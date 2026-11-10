@@ -168,6 +168,8 @@ nonisolated struct TradePlan: Codable, Hashable, Sendable {
     var invalidation: String
     var rationale: String
     var issues: [String]      // code + verifier findings; non-empty → no trade
+    /// Things worth knowing that do not block the plan (Pro mode: a widened stop, room to resistance).
+    var notes: [String]? = nil
 
     var entryMid: Double { (entryLow + entryHigh) / 2 }
 }
@@ -202,6 +204,9 @@ nonisolated struct AnalysisRun: Codable, Hashable, Sendable, Identifiable {
     var atr: Double? = nil                 // ATR(14) on the plan's timeframe when analysed
     var planTimeframe: Timeframe? = nil
     var watchBaseline: WatchParams? = nil  // the parameters the trade watch compares against
+    // 0.19+ Pro mode (nil = analysed with Pro off)
+    var pro: ProFlags? = nil               // the Pro parts that were on for this run
+    var proMarket: ProMarketState? = nil   // NIFTY and breadth on the day
 
     /// Stages the user turned off for this run.
     var skippedStages: [Int] { stages.filter { $0.status == .skipped }.map(\.stage) }

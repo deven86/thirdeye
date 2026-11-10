@@ -25,6 +25,8 @@ nonisolated struct Fill: Codable, Hashable, Sendable, Identifiable {
     var note: String?
     /// Set when the fill came from the broker (e.g. "upstox:<trade id>"), so it is never imported twice.
     var brokerID: String?
+    /// True when `fees` is an estimate from the broker's price list (Pro mode → Charges), not a number you typed.
+    var feesAuto: Bool?
 }
 
 /// One trade from idea to close. Synced between devices; `updatedAt` decides conflicts.

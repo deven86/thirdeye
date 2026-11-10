@@ -11,6 +11,8 @@ nonisolated struct StageSpec: Sendable, Identifiable {
     /// Feature-pack timeframes this stage receives.
     var packs: [Timeframe]
     var task: String
+    /// Pro mode, stage 3 for Positional and Long-term: the answer also carries the company's fundamentals.
+    var fundamentals = false
 
     static let promptVersion = "p4-2026-11-04"
 
@@ -168,7 +170,7 @@ nonisolated enum Prompts {
     }
 
     /// Stage schema, plus the fields stage 2 and stage 10 need.
-    static func schema(forStage stage: Int) -> JSONValue {
+    static func schema(forStage stage: Int, fundamentals: Bool = false) -> JSONValue {
         guard case .object(var root) = stageSchema,
               let pIndex = root.firstIndex(where: { $0.0 == "properties" }),
               case .object(var props) = root[pIndex].1,
@@ -178,6 +180,13 @@ nonisolated enum Prompts {
             .object([("anyOf", .array([.object([("type", .string(type))]), .object([("type", .string("null"))])]))])
         }
         var extra: [(String, JSONValue)] = []
+        if fundamentals {
+            var fields: [(String, JSONValue)] = Fundamentals.fields.map { ($0.key, nullable("number")) }
+            fields.append(("fundamentals_as_of", nullable("string")))
+            extra = [("fundamentals", .object([("type", .string("object")), ("properties", .object(fields)),
+                                               ("required", .array(fields.map { .string($0.0) })),
+                                               ("additionalProperties", .bool(false))]))]
+        }
         if stage == 2 { extra = [("next_major_event_days", nullable("integer")), ("next_macro_event_days", nullable("integer"))] }
         if stage == 10 {
             extra = [("side", .object([("type", .string("string")), ("enum", .array([.string("long"), .string("short"), .string("none")]))])),

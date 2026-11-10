@@ -89,6 +89,7 @@ final class FollowUps {
     private static let itemsKey = "followUps.items"
     private static let thesisKey = "followUps.thesis"
     private static let thesisBaselineKey = "followUps.thesisBaseline"
+    private static let thesisVersionKey = "followUps.thesisBaselineVersion"
     /// How much one quick check can differ from the next on the same data (seen: 528 vs 480 an hour apart).
     nonisolated static let quickNoise = 60
     private static let fullLogKey = "followUps.fullLog"
@@ -255,15 +256,24 @@ final class FollowUps {
 
     // MARK: Weekly thesis check on open trades
 
-    /// The first quick-check score after entry, per trade — what later checks are compared with.
-    private func thesisBaseline(_ id: UUID) -> Int? {
-        (UserDefaults.standard.dictionary(forKey: Self.thesisBaselineKey) as? [String: Int])?[id.uuidString]
+    /// The first quick-check score after entry, per trade — what later checks are compared with. A baseline made
+    /// with other prompts (classic stages vs Pro stage facts) is not like-for-like, so the comparison starts again.
+    private func thesisBaseline(_ id: UUID, version: String) -> Int? {
+        let versions = (UserDefaults.standard.dictionary(forKey: Self.thesisVersionKey) as? [String: String]) ?? [:]
+        guard (versions[id.uuidString] ?? StageSpec.promptVersion) == version else { return nil }
+        return (UserDefaults.standard.dictionary(forKey: Self.thesisBaselineKey) as? [String: Int])?[id.uuidString]
     }
 
-    private func setThesisBaseline(_ id: UUID, _ score: Int) {
+    private func setThesisBaseline(_ id: UUID, _ score: Int, version: String) {
         var all = (UserDefaults.standard.dictionary(forKey: Self.thesisBaselineKey) as? [String: Int]) ?? [:]
         all[id.uuidString] = score
         UserDefaults.standard.set(all, forKey: Self.thesisBaselineKey)
+        var versions = (UserDefaults.standard.dictionary(forKey: Self.thesisVersionKey) as? [String: String]) ?? [:]
+        let stored: String? = version == StageSpec.promptVersion ? nil : version
+        if versions[id.uuidString] != stored {
+            versions[id.uuidString] = stored
+            UserDefaults.standard.set(versions, forKey: Self.thesisVersionKey)
+        }
     }
 
     /// Decides Hold / Reduce / Exit from like-for-like evidence. A single quick check moves by up to
@@ -303,9 +313,10 @@ final class FollowUps {
         let conviction = t.isLong ? score : 1_000 - score
         let event = q.note.hasPrefix("Event")
         let watchNow = watch ?? t.watchLog?.first?.status
-        let base = thesisBaseline(t.id)
+        let version = context.settings.pro.stages ? ProStages.promptVersion : StageSpec.promptVersion
+        let base = thesisBaseline(t.id, version: version)
         let decision = Self.advise(conviction: conviction, baseline: base.map { t.isLong ? $0 : 1_000 - $0 }, event: event, watch: watchNow)
-        if base == nil { setThesisBaseline(t.id, score) }
+        if base == nil { setThesisBaseline(t.id, score, version: version) }
         let advice = decision.advice
         var note = "Quick score \(score) (±\(Self.quickNoise))"
         if let b = base, let c = decision.change { note += " · first check \(b) · change \(c >= 0 ? "+" : "")\(c)" }

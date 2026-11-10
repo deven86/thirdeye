@@ -23,6 +23,12 @@ final class UpstoxSync {
         ignored = Set(UserDefaults.standard.stringArray(forKey: Self.ignoredKey) ?? [])
     }
 
+    /// Shares and cash at Upstox from the last check, as one number to size against (Pro mode → Sizing).
+    var account: ProSizing.Account? {
+        guard let snapshot else { return nil }
+        return ProSizing.account(positions: snapshot.positions, funds: funds ?? snapshot.funds)
+    }
+
     var attentionCount: Int {
         guard let plan else { return 0 }
         return plan.matches.count + plan.unmatchedFills.count + plan.untracked.count + plan.mismatches.count

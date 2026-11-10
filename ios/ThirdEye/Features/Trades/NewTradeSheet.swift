@@ -7,6 +7,7 @@ struct NewTradeSheet: View {
     @Environment(AppSettings.self) private var settings
     @Environment(TradeStore.self) private var store
     @Environment(MarketStore.self) private var market
+    @Environment(UpstoxSync.self) private var upstoxSync
     let instrument: Instrument
     /// The analysis this came from (nil = the user's own idea).
     let run: AnalysisRun?
@@ -56,7 +57,21 @@ struct NewTradeSheet: View {
         return TradePlanner.build(.init(side: plan?.side ?? side, entryLow: lo, entryHigh: hi, stopLoss: sl,
                                         holdingDays: plan?.holdingDays ?? days,
                                         invalidation: plan?.invalidation ?? "", rationale: plan?.rationale ?? "Own plan"),
-                                  lastPrice: referencePrice ?? (lo + hi) / 2, atr: nil, tick: instrument.tickSize, stages: stages)
+                                  lastPrice: referencePrice ?? (lo + hi) / 2, atr: nil, tick: instrument.tickSize, stages: stages,
+                                  badge: plan?.badge)
+    }
+
+    /// Pro mode → Sizing: the reductions the What-to-do card describes (grade, event, weak market), applied to
+    /// the suggested quantity. Everything is 1 when the part is off or the trade has no analysis.
+    private var sizeFactors: ProSizing.Factors { ProSizing.factors(run, pro: settings.pro) }
+
+    /// Pro mode → Charges, for the quantity typed in.
+    private var chargeCost: (cost: Charges.PlanCost, sells: Int)? {
+        guard settings.pro.charges, let p = preview, let q = num(quantity), q > 0 else { return nil }
+        let sells = max(p.takeProfits.count, 1)
+        let target = p.takeProfits.first(where: { $0.rMultiple == 2 })?.price ?? p.takeProfits.first?.price
+        guard let c = Charges.plan(instrument, entry: p.entryMid, stop: p.stopLoss, target: target, quantity: q, sells: sells) else { return nil }
+        return (c, sells)
     }
 
     private var mode: TradeMode { settings.paperMode ? .paper : .real }
@@ -79,7 +94,7 @@ struct NewTradeSheet: View {
 
     private var suggestedQuantity: Double {
         guard let p = preview, let c = num(capital), let r = num(riskPercent) else { return 0 }
-        return TradeMath.positionSize(capital: c, riskPercent: r, entry: p.entryMid, stop: p.stopLoss, lotSize: instrument.lotSize,
+        return TradeMath.positionSize(capital: c, riskPercent: r * sizeFactors.total, entry: p.entryMid, stop: p.stopLoss, lotSize: instrument.lotSize,
                                        contractSize: instrument.contractSize)
     }
 
@@ -116,8 +131,18 @@ struct NewTradeSheet: View {
                     field("Entry from", $entryLow)
                     field("Entry to", $entryHigh)
                     field("Stop-loss", $stop)
-                    Picker("Take-profit stages", selection: $stages) {
+                    Picker(selection: $stages) {
+                        // Pro mode → Plan shape (also shown for a plan that already has one of these shapes).
+                        if settings.pro.plan || stages <= 2 {
+                            Text("PRO · 1 target at 2R").tag(1)
+                            Text("PRO · Half at 2R, then trail").tag(2)
+                        }
                         Text("3 stages").tag(3); Text("5 stages").tag(5)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("Take-profit stages")
+                            if stages <= 2 { ProBadge() }
+                        }
                     }
                     .pickerStyle(.menu)
                     if let p = preview {
@@ -130,6 +155,30 @@ struct NewTradeSheet: View {
                 Section {
                     field("Capital for this market", $capital)
                     field("Risk per trade (%)", $riskPercent)
+                    if sizeFactors.total < 1, let r = num(riskPercent) {
+                        LabeledContent {
+                            Text(String(format: "%.3g%%", r * sizeFactors.total)).monospacedDigit()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) { Text("Risk for this trade"); ProBadge() }
+                                Text(sizeFactors.notes.joined(separator: " · ")).font(.caption).foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                    }
+                    if settings.pro.sizing, currency == "INR", let account = upstoxSync.account {
+                        LabeledContent {
+                            Text(money(account.total, currency)).monospacedDigit()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) { Text("Upstox account"); ProBadge() }
+                                Text("Shares \(money(account.holdings, currency)) + cash \(money(account.cash, currency)) · \(account.at.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption).foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                        Button("Use the Upstox value as capital") {
+                            capital = account.total.formatted(.number.grouping(.never).precision(.fractionLength(0...2)))
+                        }
+                    }
                     LabeledContent(instrument.contractSize > 1 ? "Suggested lots" : "Suggested quantity", value: suggestedQuantity.formatted())
                     field(instrument.contractSize > 1 ? "Lots you plan" : "Quantity you plan", $quantity)
                     if let p = preview, let q = num(quantity), q > 0 {
@@ -139,7 +188,18 @@ struct NewTradeSheet: View {
                 } header: {
                     Text("Position size")
                 } footer: {
-                    Text("Suggested quantity loses \(riskPercent.isEmpty ? "—" : riskPercent)% of capital if the stop is hit\(instrument.lotSize.map { $0 > 1 ? ", rounded down to lots of \(Int($0))" : "" } ?? "").\(instrument.contractSize > 1 ? " Counted in lots like MetaTrader: 1 lot = \(Int(instrument.contractSize).formatted()) units, 0.01 = micro lot." : "")")
+                    Text("Suggested quantity loses \(riskText)% of capital if the stop is hit\(instrument.lotSize.map { $0 > 1 ? ", rounded down to lots of \(Int($0))" : "" } ?? "").\(instrument.contractSize > 1 ? " Counted in lots like MetaTrader: 1 lot = \(Int(instrument.contractSize).formatted()) units, 0.01 = micro lot." : "")")
+                }
+                if let charges = chargeCost {
+                    Section {
+                        ProChargeRows(cost: charges.cost, currency: currency, sells: charges.sells)
+                    } header: {
+                        ProHeader(title: "Charges")
+                    } footer: {
+                        Text(charges.cost.exact
+                             ? "Estimated from Upstox's price list for the quantity you plan: brokerage, STT, stamp duty, exchange and SEBI fees, GST and the DP charge on each selling day. The contract note is final."
+                             : "A typical figure for this market (fees and spread), not a price list.")
+                    }
                 }
                 if settings.showExtraVIX && VIXSizing.applies(to: instrument) {
                     ExtraVIXSection(instrument: instrument, suggestedQuantity: suggestedQuantity, quantity: $quantity)
@@ -202,13 +262,20 @@ struct NewTradeSheet: View {
         v.formatted(.number.precision(.fractionLength(v < 10 ? 4 : 2)).locale(Locale(identifier: currency == "INR" ? "en_IN" : "en_US")))
     }
 
+    /// The risk the suggested quantity really uses: what you typed, or (Pro sizing) that after the reductions.
+    private var riskText: String {
+        guard sizeFactors.total < 1, let r = num(riskPercent) else { return riskPercent.isEmpty ? "—" : riskPercent }
+        return String(format: "%.3g", r * sizeFactors.total)
+    }
+
     private func prefill() {
         let plain = { (v: Double) in v.formatted(.number.grouping(.never).precision(.fractionLength(0...6))) }
         if let plan {
             entryLow = plain(plan.entryLow)
             entryHigh = plain(plan.entryHigh)
             stop = plain(plan.stopLoss)
-            stages = plan.takeProfits.count == 3 ? 3 : 5
+            // A plan with a Pro shape (one target at 2R, or half there and a runner) keeps it; otherwise as before.
+            stages = ProPlan.shape(plan.takeProfits)?.stages ?? (plan.takeProfits.count == 3 ? 3 : 5)
         } else if let p = referencePrice {
             // Starting point only: a narrow zone around the price and a 3 % stop. Adjust to your own levels.
             entryLow = plain(roundTo(p * 0.998))
@@ -217,6 +284,8 @@ struct NewTradeSheet: View {
         }
         riskPercent = plain(settings.riskPercent)
         if let c = settings.capital[currency], c > 0 { capital = plain(c) }
+        // Pro mode → Plan shape: your own plans start with the Pro shape too (you can still pick 3 or 5 stages).
+        if plan == nil, settings.pro.plan { stages = settings.pro.ladder.stages }
     }
 
     /// 60-day daily-return correlation with each product you already hold or plan (max 5, so data limits hold).

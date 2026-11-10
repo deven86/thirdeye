@@ -41,6 +41,8 @@ struct SettingsView: View {
 
             ExtraSearchSettingsSection()
 
+            ProSettingsSection()
+
             Section("Markets") {
                 NavigationLink {
                     MarketDataSettingsView()

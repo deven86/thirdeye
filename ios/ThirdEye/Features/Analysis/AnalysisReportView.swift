@@ -24,7 +24,10 @@ struct AnalysisReportView: View {
                 }
                 ActionPlanCard(plan: ActionPlanner.build(run, inputs: .init(capital: settings.capital[run.instrument.currency],
                                                                              riskPercent: settings.riskPercent,
-                                                                             paperMode: settings.paperMode)))
+                                                                             paperMode: settings.paperMode, pro: settings.pro)))
+                if settings.proMode || run.pro != nil {
+                    ProChecksCard(run: run)
+                }
                 if let checks = run.checks, !checks.isEmpty {
                     checksCard(checks)
                 } else if !run.vetoes.isEmpty {
@@ -200,10 +203,81 @@ struct AnalysisReportView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Analysed \(run.startedAt.formatted(date: .abbreviated, time: .shortened)) at price \(run.lastPrice.map { String($0) } ?? "—")")
             Text("AI cost $\(String(format: "%.3f", run.totalCostUSD)) · prompts \(run.promptVersion)")
+            if let pro = run.pro, pro.any { Text("Pro mode at the time: \(pro.summary)") }
             Text("Personal analytical tool, not investment advice. AI output can be wrong — check the sources.")
         }
         .font(.caption2)
         .foregroundStyle(palette.textSecondary)
+    }
+}
+
+/// Pro mode: what the extra checks found for this analysis — the market, the size, the plan notes and the charges.
+private struct ProChecksCard: View {
+    @Environment(\.palette) private var palette
+    @Environment(AppSettings.self) private var settings
+    let run: AnalysisRun
+
+    private var verdict: Verdict { Verdict(rawValue: run.verdict ?? "") ?? .noTrade }
+
+    private var lines: [String] {
+        let pro = settings.pro
+        var out: [String] = []
+        if let m = run.proMarket, !m.line.isEmpty {
+            out.append("Market: \(m.line)\(m.weak && pro.market ? " The suggested size is halved while NIFTY is below its 50-day average." : "")")
+        }
+        if pro.sizing, verdict != .noTrade {
+            let notes = ProSizing.factors(run, pro: pro).notes
+            if !notes.isEmpty { out.append("Size when you save the trade: \(notes.joined(separator: ", ")).") }
+        }
+        out.append(contentsOf: run.plan?.notes ?? [])
+        if run.pro?.stages == true {
+            out.append("Chart stages 5, 6 and 9 were each asked three times; the middle score counts. Candle patterns were shown to them as information only.")
+        }
+        return out
+    }
+
+    /// Charges of the quantity the What-to-do card suggests.
+    private var cost: (cost: Charges.PlanCost, sells: Int)? {
+        let pro = settings.pro
+        guard pro.charges, verdict != .noTrade, let plan = run.plan,
+              let capital = settings.capital[run.instrument.currency], capital > 0 else { return nil }
+        let i = run.instrument
+        let qty = TradeMath.positionSize(capital: capital, riskPercent: ActionPlanner.riskPercent(run, base: settings.riskPercent, pro: pro),
+                                         entry: plan.entryMid, stop: plan.stopLoss, lotSize: i.lotSize, contractSize: i.contractSize)
+        let sells = max(plan.takeProfits.count, 1)
+        let target = plan.takeProfits.first(where: { $0.rMultiple == 2 })?.price ?? plan.takeProfits.first?.price
+        guard qty > 0, let c = Charges.plan(i, entry: plan.entryMid, stop: plan.stopLoss, target: target, quantity: qty, sells: sells) else { return nil }
+        return (c, sells)
+    }
+
+    var body: some View {
+        let notes = lines
+        let charges = cost
+        if !notes.isEmpty || charges != nil {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Label("Pro checks", systemImage: "shield.lefthalf.filled")
+                        .font(.headline).foregroundStyle(palette.textPrimary)
+                    ProBadge()
+                }
+                ForEach(notes, id: \.self) { line in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("•").foregroundStyle(palette.textSecondary)
+                        Text(line).font(.callout).foregroundStyle(palette.textPrimary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                if let charges {
+                    VStack(spacing: 6) {
+                        ProChargeRows(cost: charges.cost, currency: run.instrument.currency, sells: charges.sells)
+                    }
+                    .font(.callout)
+                    Text("For a quantity of \(charges.cost.quantity.formatted(.number.precision(.fractionLength(0...4)))) — the one in “What to do”. \(charges.cost.exact ? "Estimates from Upstox's price list; the contract note is final." : "A typical figure for this market, not a price list.")")
+                        .font(.caption2).foregroundStyle(palette.textSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dataCard()
+        }
     }
 }
 
@@ -255,12 +329,20 @@ private struct BaseRateCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("History check — not a forecast", systemImage: "clock.arrow.circlepath")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(palette.textPrimary)
-            Text("Every past \(base.side) entry on \(symbol) since \(base.from.formatted(date: .abbreviated, time: .omitted)), managed like this plan: stop \(String(format: "%.1f", base.stopATR)) ATR, the same take-profit ladder, closed after \(base.horizonBars) bars, after ~\(String(format: "%.2g", base.costPct))% costs.")
+            // A Pro-shaped plan is replayed with its own rules: one target at 2R, or half there and a 3-ATR trail.
+            let exitRule = base.shape == nil ? "the same take-profit ladder"
+                : base.shape == ProLadder.single.rawValue ? "everything sold at 2R" : "half sold at 2R, the rest on a 3-ATR trail"
+            Text("Every past \(base.side) entry on \(symbol) since \(base.from.formatted(date: .abbreviated, time: .omitted)), managed like this plan: stop \(String(format: "%.1f", base.stopATR)) ATR, \(exitRule), closed after \(base.horizonBars) bars, after ~\(String(format: "%.2g", base.costPct))% costs.")
                 .font(.caption).foregroundStyle(palette.textSecondary)
             HStack(alignment: .top) {
                 stat("Stop hit first", pct(base.stopFirstPct))
-                stat("Reached TP1", pct(base.tp1Pct))
-                stat("Reached TP2", pct(base.tp2Pct))
+                if base.shape == nil {
+                    stat("Reached TP1", pct(base.tp1Pct))
+                    stat("Reached TP2", pct(base.tp2Pct))
+                } else {
+                    stat("Reached the 2R target", pct(base.tp1Pct))
+                    stat("Neither by the time limit", pct(max(0, 1 - base.stopFirstPct - base.tp1Pct)))
+                }
             }
             HStack(alignment: .top) {
                 stat("Ended in profit", pct(base.winPct))
@@ -398,6 +480,21 @@ private struct StageCard: View {
                             if let url = URL(string: s.url) { openURL(url) }
                         } label: {
                             Text("[\(s.id)] \(s.title)").font(.caption).multilineTextAlignment(.leading)
+                        }
+                    }
+                }
+                let fundamentals = Fundamentals.rows(result.extra)
+                if !fundamentals.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("Fundamentals\(Fundamentals.asOf(result.extra).map { " · \($0)" } ?? "")")
+                            .font(.caption.weight(.semibold)).foregroundStyle(palette.textSecondary)
+                        ProBadge()
+                    }
+                    ForEach(fundamentals.indices, id: \.self) { n in
+                        HStack {
+                            Text(fundamentals[n].label).font(.caption).foregroundStyle(palette.textSecondary)
+                            Spacer()
+                            Text(fundamentals[n].value).font(.caption.monospacedDigit()).foregroundStyle(palette.textPrimary)
                         }
                     }
                 }
