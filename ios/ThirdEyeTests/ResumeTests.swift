@@ -19,4 +19,16 @@ struct ResumeTests {
         let kept = AnalysisEngine.carriedStages(run)
         #expect(Set(kept.keys) == [1, 2], "failed and skipped stages run again or stay skipped; stage 10 always reruns")
     }
+
+    @Test func investmentsHaveNoStopNoRAndNoAlerts() {
+        let p = BrokerPosition(instrumentKey: "NSE_EQ|INE372C01037", symbol: "APARINDS", exchange: "NSE", quantity: 4, averagePrice: 14_205,
+                               lastPrice: 14_400, pnl: nil, product: "D", source: "position")
+        let i = UpstoxReconciler.fallbackInstrument(p)
+        let t = UpstoxReconciler.investment(for: p, instrument: i)
+        #expect(t.isInvestment && t.takeProfits.isEmpty && t.status == .open)
+        let s = TradeMath.summary(t, lastPrice: 14_400)
+        #expect(s.rMultiple == nil && abs((s.total ?? 0) - 780) < 1e-6)
+        #expect(MonitorWatchTrade.from(t) == nil, "the PC watches no stop or target for an investment")
+        #expect(TradeMath.signal(t, lastPrice: 1) == .none, "no stop-hit signal for an investment")
+    }
 }

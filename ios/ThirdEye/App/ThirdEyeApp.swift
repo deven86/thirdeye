@@ -63,6 +63,7 @@ struct RootView: View {
     @Environment(FollowUps.self) private var followUps
     @Environment(LossStudy.self) private var lossStudy
     @Environment(ShadowStore.self) private var shadow
+    @Environment(InvestmentStore.self) private var investments
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -121,7 +122,7 @@ struct RootView: View {
         .task(id: scenePhase == .active && lock.isUnlocked) {
             guard scenePhase == .active, lock.isUnlocked else { return }
             while !Task.isCancelled {
-                await upstoxSync.sync(trades: trades, market: market, settings: settings, auto: true)
+                await upstoxSync.sync(trades: trades, market: market, settings: settings, auto: true, investments: investments.latest)
                 // Pro mode (both skipped when it is off): fees for fills that arrived without any, and the paper picks.
                 if settings.pro.charges { trades.syncChargeEstimates(on: true) }
                 if settings.pro.shadow { await shadow.gradeDue(market: market) }

@@ -17,7 +17,7 @@ struct InvestmentListView: View {
 
     /// Open swing trades in Third Eye (their own plan decides, not the list).
     private var swingKeys: Set<String> {
-        Set(trades.trades.filter { ($0.status == .open || $0.status == .upcoming) && $0.mode == .real && !$0.takeProfits.isEmpty }
+        Set(trades.trades.filter { ($0.status == .open || $0.status == .upcoming) && $0.mode == .real && !$0.isInvestment && !$0.takeProfits.isEmpty }
             .map { UpstoxReconciler.productKey($0.instrument.id) })
     }
 
@@ -139,6 +139,10 @@ struct InvestmentListView: View {
     @ViewBuilder
     private func actionSection(_ list: InvestmentList, holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) -> some View {
         Section {
+            if !upstoxSync.addedInvestments.isEmpty {
+                Label("Now in Trades as investments: \(upstoxSync.addedInvestments.joined(separator: ", ")).", systemImage: "checkmark.circle.fill")
+                    .font(.callout).foregroundStyle(palette.up)
+            }
             if list.ranks == nil {
                 Label("This list was built before Buy/Hold/Sell existed. Rebuild it once to get the labels.", systemImage: "arrow.clockwise")
                     .font(.callout).foregroundStyle(palette.warning)
@@ -164,7 +168,7 @@ struct InvestmentListView: View {
             Button {
                 syncing = true
                 Task {
-                    await upstoxSync.sync(trades: trades, market: market, settings: settings)
+                    await upstoxSync.sync(trades: trades, market: market, settings: settings, investments: store.latest)
                     syncing = false
                 }
             } label: {
@@ -174,7 +178,7 @@ struct InvestmentListView: View {
         } header: {
             ProHeader(title: "What to do this month")
         } footer: {
-            Text("The rule, once a month after rebuilding the list: BUY the list's stocks you don't hold, up to \(InvestmentBuilder.size) stocks in all. HOLD what you own while it stays among the strongest \(InvestmentBuilder.keepRank) and in its uptrend. SELL what falls out of the top \(InvestmentBuilder.keepRank) or out of its uptrend. Nothing in between — no stop-loss and no target; the monthly check is the exit. Your swing trades are left to their own plans. In the 2012–2026 test, keeping to the top 20 earned about the same as replacing everything that left the top 15, with a quarter fewer trades.")
+            Text("The rule, once a month after rebuilding the list: BUY the list's stocks you don't hold, up to \(InvestmentBuilder.size) stocks in all. HOLD what you own while it stays among the strongest \(InvestmentBuilder.keepRank) and in its uptrend. SELL what falls out of the top \(InvestmentBuilder.keepRank) or out of its uptrend. Nothing in between — no stop-loss and no target; the monthly check is the exit. Your swing trades are left to their own plans. When an order fills, the holding is added to Trades as an investment by itself (checked every 10 minutes while the app is open): it shows in Portfolio, with no stop or target alerts and no AI re-checks. In the 2012–2026 test, keeping to the top 20 earned about the same as replacing everything that left the top 15, with a quarter fewer trades.")
         }
     }
 

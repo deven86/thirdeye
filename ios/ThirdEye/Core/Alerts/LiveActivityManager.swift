@@ -80,7 +80,7 @@ final class LiveActivityManager {
 
     /// Shows a trade on the Lock Screen and hands its push token to the PC.
     func start(_ t: Trade, price: Double?, monitor: MonitorStore) {
-        guard t.status == .open || t.status == .upcoming else { return }
+        guard t.status == .open || t.status == .upcoming, !t.isInvestment else { return }
         wanted.insert(t.id.uuidString)
         persist()
         guard enabled else {

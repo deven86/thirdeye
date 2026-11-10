@@ -103,7 +103,17 @@ struct TradeDetailView: View {
                 }
             }
 
-            Section {
+            if t.isInvestment {
+                Section {
+                    Label("No stop-loss and no targets: the monthly investment list decides. Keep it while the list says HOLD (among the strongest 20 and in an uptrend); sell it when it says SELL.", systemImage: "calendar")
+                        .font(.callout)
+                    NavigationLink { InvestmentListView() } label: { Label("Open the investment list", systemImage: "list.star") }
+                } header: {
+                    ProHeader(title: "Investment")
+                }
+            }
+
+            if !t.isInvestment { Section {
                 LabeledContent("Entry zone", value: "\(plainPrice(t.plannedEntryLow)) – \(plainPrice(t.plannedEntryHigh))")
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -151,9 +161,11 @@ struct TradeDetailView: View {
                 Text("Plan")
             } footer: {
                 Text("The amount under each level is your result on the whole trade if price gets there: what you have already booked plus the shares still open\(t.status == .upcoming ? " (the planned quantity, from the middle of the entry zone)" : ""), after the fees recorded so far.")
-            }
+            } }
 
-            if t.status == .open {
+            if t.isInvestment {
+                EmptyView()
+            } else if t.status == .open {
                 watchSection(t, price: price)
                 thesisSection(t)
             } else if t.status == .upcoming {
@@ -190,7 +202,7 @@ struct TradeDetailView: View {
                 }
             }
 
-            if t.status == .open || t.status == .upcoming {
+            if (t.status == .open || t.status == .upcoming) && !t.isInvestment {
                 let showing = liveTick >= 0 && live.isShowing(t.id)
                 Section {
                     Button {
@@ -236,7 +248,9 @@ struct TradeDetailView: View {
                 }
                 if t.status == .open {
                     Button { sheet = .exit } label: { Label("Record exit / take profit", systemImage: "arrow.up.right") }
-                    Button { newStop = plainPrice(t.stopLoss); showMoveStop = true } label: { Label("Move stop-loss", systemImage: "arrow.up.and.down") }
+                    if !t.isInvestment {
+                        Button { newStop = plainPrice(t.stopLoss); showMoveStop = true } label: { Label("Move stop-loss", systemImage: "arrow.up.and.down") }
+                    }
                 }
                 if let id = t.analysisID, let run = analyses.runs.first(where: { $0.id == id }) {
                     NavigationLink { AnalysisReportView(run: run).navigationTitle(run.instrument.symbol) } label: {

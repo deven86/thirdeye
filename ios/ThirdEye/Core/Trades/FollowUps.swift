@@ -152,7 +152,7 @@ final class FollowUps {
             await checkFollow(items[idx].id, trades: trades, context: context, allowAI: allowAI, now: now)
         }
         guard allowAI else { return }
-        for t in trades where t.status == .open && t.mode == .real {  // real money only: paper trades would add AI cost
+        for t in trades where t.status == .open && t.mode == .real && !t.isInvestment {  // real money only: paper trades would add AI cost
             if let last = thesis[t.id]?.at, now.timeIntervalSince(last) < 7 * 86_400 { continue }
             await checkThesis(t, context: context)
         }

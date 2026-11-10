@@ -28,7 +28,7 @@ final class TradeGuardian {
     /// minutes while it is open, and from background refresh (no AI there — too slow for the time iOS allows).
     func checkDue(trades: TradeStore, market: MarketStore, analyses: AnalysisStore, settings: AppSettings,
                   allowAI: Bool = true, now: Date = Date()) async {
-        for t in trades.trades where t.status == .open {
+        for t in trades.trades where t.status == .open && !t.isInvestment {
             let run = t.analysisID.flatMap { id in analyses.runs.first { $0.id == id } }
             let tf = TradeWatch.timeframe(for: t, run: run)
             let last = current(for: t)?.at ?? .distantPast

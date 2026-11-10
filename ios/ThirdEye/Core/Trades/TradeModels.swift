@@ -59,7 +59,12 @@ nonisolated struct Trade: Codable, Hashable, Sendable, Identifiable {
     /// Why a losing trade lost (AI study of code-computed facts) — see LossStudy.
     var postMortem: PostMortem?
 
+    /// An investment from the monthly list (Pro mode): no stop-loss and no targets — the monthly Hold/Sell rule
+    /// is its exit. Nil/false = a trade with a plan.
+    var investment: Bool?
+
     var isLong: Bool { side == "long" }
+    var isInvestment: Bool { investment == true }
     var lastCheck: TradeCheck? { watchLog?.first }
     var lastAIReview: AIReview? { watchLog?.compactMap(\.ai).first }
     var plannedEntryMid: Double { (plannedEntryLow + plannedEntryHigh) / 2 }
@@ -106,7 +111,8 @@ nonisolated enum TradeMath {
         if openQty == 0 { unrealized = 0 }
         let total = unrealized.map { realized + $0 }
         let riskPerUnit = avgEntry.map { abs($0 - t.initialStop) } ?? 0
-        let r = (total != nil && riskPerUnit > 0 && entryQty > 0) ? total! / (riskPerUnit * entryQty * size) : nil
+        // An investment has no stop, so no R.
+        let r = (!t.isInvestment && total != nil && riskPerUnit > 0 && entryQty > 0) ? total! / (riskPerUnit * entryQty * size) : nil
         let pct = (total != nil && invested > 0) ? total! / invested * 100 : nil
         return Summary(entryQuantity: entryQty, exitQuantity: exitQty, openQuantity: openQty,
                        averageEntry: avgEntry, averageExit: avgExit, invested: invested, fees: fees,
@@ -141,6 +147,7 @@ nonisolated enum TradeMath {
     }
 
     static func signal(_ t: Trade, lastPrice: Double?, now: Date = Date()) -> Signal {
+        if t.isInvestment { return .none }
         if (t.status == .open || t.status == .upcoming), now > t.completeBy { return .pastCompleteBy }
         guard let p = lastPrice else { return .none }
         switch t.status {

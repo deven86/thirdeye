@@ -449,7 +449,7 @@ nonisolated enum UpstoxReconciler {
                 if w != 0, abs(b + w - a) < 1e-6 { plan.waiting.append(m) } else { m.waitingQuantity = w; plan.mismatches.append(m) }
             }
             let sum = TradeMath.summary(t, lastPrice: nil)
-            if t.plannedQuantity > 0, sum.openQuantity > t.plannedQuantity * 1.25 + 1e-9,
+            if !t.isInvestment, t.plannedQuantity > 0, sum.openQuantity > t.plannedQuantity * 1.25 + 1e-9,
                !plan.oversized.contains(where: { $0.tradeID == t.id }) {
                 let entry = sum.averageEntry ?? t.plannedEntryMid
                 let size = t.instrument.contractSize
@@ -459,7 +459,8 @@ nonisolated enum UpstoxReconciler {
                                                risk: abs(entry - t.stopLoss) * sum.openQuantity * size))
             }
             // Nothing held at Upstox yet (order not filled): a stop-loss order can't be placed, so don't nag.
-            if abs(b) < 1e-9 { continue }
+            // An investment has no stop by design.
+            if abs(b) < 1e-9 || t.isInvestment { continue }
             let protective = snapshot.stops.filter { productKey($0.instrumentKey) == key && $0.isBuy != t.isLong }
             let nearest = protective.min { abs($0.trigger - t.stopLoss) < abs($1.trigger - t.stopLoss) }
             let first = t.isLong ? protective.map(\.trigger).max() : protective.map(\.trigger).min()
@@ -549,6 +550,19 @@ nonisolated enum UpstoxReconciler {
                       plannedQuantity: abs(p.quantity), badge: p.source == "holding" ? .positional : .swing,
                       completeBy: now.addingTimeInterval(30 * 86_400),
                       notes: "Imported from Upstox (\(p.source)). The stop-loss and targets are placeholders 5% away — tap Edit plan and set your real ones.")
+        t.fills = [Fill(kind: .entry, date: now, price: avg, quantity: abs(p.quantity), brokerID: "pos:\(p.instrumentKey)")]
+        return t
+    }
+
+    /// A holding tracked as an investment from the monthly list: no stop, no targets, a year on the clock.
+    static func investment(for p: BrokerPosition, instrument: Instrument, now: Date = Date()) -> Trade {
+        let avg = p.averagePrice
+        var t = Trade(instrument: instrument, mode: .real, side: "long", status: .open,
+                      plannedEntryLow: avg, plannedEntryHigh: avg, stopLoss: 0, initialStop: 0, takeProfits: [],
+                      plannedQuantity: abs(p.quantity), badge: .longTerm,
+                      completeBy: now.addingTimeInterval(365 * 86_400),
+                      notes: "Investment from the monthly list (imported from Upstox). No stop-loss or targets: once a month, rebuild the list — keep it while it says HOLD, sell when it says SELL.")
+        t.investment = true
         t.fills = [Fill(kind: .entry, date: now, price: avg, quantity: abs(p.quantity), brokerID: "pos:\(p.instrumentKey)")]
         return t
     }

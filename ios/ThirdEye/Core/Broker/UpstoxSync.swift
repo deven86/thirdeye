@@ -46,7 +46,13 @@ final class UpstoxSync {
     }
 
     /// `auto`: called by the app every few minutes; skipped when run less than 10 minutes ago.
-    func sync(trades: TradeStore, market: MarketStore, settings: AppSettings, auto: Bool = false) async {
+    /// Holdings added as investments by the last check (shown once on the investment list).
+    private(set) var addedInvestments: [String] = []
+
+    /// `investments` (Pro mode → Investment list): Upstox holdings of stocks the latest list still counts
+    /// (top 20 by strength, in an uptrend) that Third Eye doesn't track yet are added as investments.
+    func sync(trades: TradeStore, market: MarketStore, settings: AppSettings, auto: Bool = false,
+              investments: InvestmentList? = nil) async {
         guard !running else { return }
         if auto, let lastSync, Date().timeIntervalSince(lastSync) < 600 { return }
         guard market.upstoxLoggedIn, let token = market.monitorCredentials().upstoxToken else {
@@ -79,6 +85,7 @@ final class UpstoxSync {
                 p = UpstoxReconciler.plan(trades: trades.trades, snapshot: snap, ignored: ignored)
             }
             plan = p
+            if settings.pro.invest, let investments { addListHoldings(investments, trades: trades, market: market) }
         } catch {
             self.error = error.localizedDescription
         }
@@ -94,6 +101,28 @@ final class UpstoxSync {
         ignored.insert(id)
         UserDefaults.standard.set(Array(ignored), forKey: Self.ignoredKey)
         replan(trades)
+    }
+
+    func trackInvestment(_ p: BrokerPosition, trades: TradeStore, market: MarketStore) -> UUID? {
+        guard p.averagePrice > 0, p.quantity > 0 else { error = "Upstox didn't send a price for \(p.symbol) — try again in a minute."; return nil }
+        let instrument = market.index.instrument(id: p.instrumentKey) ?? UpstoxReconciler.fallbackInstrument(p)
+        let t = UpstoxReconciler.investment(for: p, instrument: instrument)
+        trades.save(t)
+        replan(trades)
+        return t.id
+    }
+
+    /// Adds the untracked holdings the list still counts. Returns their symbols.
+    @discardableResult
+    func addListHoldings(_ list: InvestmentList, trades: TradeStore, market: MarketStore) -> [String] {
+        guard let plan, let ranks = list.ranks else { return [] }
+        var added: [String] = []
+        for p in plan.untracked where p.quantity > 0 && p.instrumentKey.contains("_EQ|") && p.averagePrice > 0 {
+            guard let r = ranks[UpstoxReconciler.productKey(p.instrumentKey)], r <= InvestmentBuilder.keepRank else { continue }
+            if trackInvestment(p, trades: trades, market: market) != nil { added.append(p.symbol) }
+        }
+        if !added.isEmpty { addedInvestments = added }
+        return added
     }
 
     func track(_ p: BrokerPosition, trades: TradeStore, market: MarketStore) -> UUID? {

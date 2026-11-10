@@ -113,7 +113,8 @@ nonisolated struct MonitorWatchTrade: Codable, Hashable, Sendable {
 
     /// Only trades the PC should watch: upcoming (waiting for entry) and open.
     static func from(_ t: Trade) -> MonitorWatchTrade? {
-        guard t.status == .upcoming || t.status == .open else { return nil }
+        // Investments have no stop or target to watch; the monthly list decides.
+        guard t.status == .upcoming || t.status == .open, !t.isInvestment else { return nil }
         let summary = TradeMath.summary(t, lastPrice: nil)
         let booked = Set(t.fills.compactMap(\.takeProfitStage))
         return MonitorWatchTrade(

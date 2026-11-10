@@ -16,7 +16,7 @@ enum WidgetPublisher {
             return (row.id.uppercased(), (p, (row.lastCheck ?? Date()).timeIntervalSince1970))
         }, uniquingKeysWith: { a, _ in a })
 
-        let rows: [WidgetTrade] = trades.filter { $0.status == .open || $0.status == .upcoming }.map { t in
+        let rows: [WidgetTrade] = trades.filter { ($0.status == .open || $0.status == .upcoming) && !$0.isInvestment }.map { t in
             let id = t.id.uuidString
             let s = TradeMath.summary(t, lastPrice: nil)
             let booked = Set(t.fills.compactMap(\.takeProfitStage))

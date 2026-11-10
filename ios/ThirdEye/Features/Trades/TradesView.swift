@@ -109,7 +109,7 @@ struct TradeRow: View {
             HStack(spacing: 5) {
                 Chip(text: trade.instrument.exchangeBadge, color: palette.textSecondary)
                 Chip(text: trade.side.uppercased(), color: trade.isLong ? palette.up : palette.down)
-                Chip(text: trade.badge.title, color: palette.accent)
+                Chip(text: trade.isInvestment ? "Investment" : trade.badge.title, color: palette.accent)
                 if trade.mode == .paper { Chip(text: "Paper", color: palette.neutral) }
             }
             HStack(spacing: 8) {
@@ -117,7 +117,9 @@ struct TradeRow: View {
                 SignalLabel(signal: signal, trade: trade)
                 Spacer(minLength: 4)
                 if trade.status == .cancelled { Text("Cancelled").font(.caption).foregroundStyle(palette.textSecondary) }
-                else if trade.status != .closed {
+                else if trade.isInvestment, trade.status != .closed {
+                    Text(s.returnPercent.map { String(format: "%+.1f%%", $0) } ?? "Monthly check").font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                } else if trade.status != .closed {
                     let days = Calendar.current.dateComponents([.day], from: Date(), to: trade.completeBy).day ?? 0
                     Text(days >= 0 ? "\(days)d left" : "Overdue").font(.caption).foregroundStyle(days >= 0 ? palette.textSecondary : palette.warning)
                 } else if let r = s.rMultiple {

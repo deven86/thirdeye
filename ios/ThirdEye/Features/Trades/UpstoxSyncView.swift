@@ -76,6 +76,11 @@ struct UpstoxSyncView: View {
                                     Button("Track in Third Eye") { openTrade = sync.track(p, trades: trades, market: market) }
                                         .disabled(p.averagePrice <= 0)
                                         .buttonStyle(.borderless)
+                                    if p.quantity > 0, p.instrumentKey.contains("_EQ|") {
+                                        Button("As investment") { openTrade = sync.trackInvestment(p, trades: trades, market: market) }
+                                            .disabled(p.averagePrice <= 0)
+                                            .buttonStyle(.borderless)
+                                    }
                                     Spacer()
                                     Button("Ignore", role: .destructive) { sync.ignore("pos:\(p.instrumentKey)", trades: trades) }
                                         .buttonStyle(.borderless)
@@ -86,7 +91,7 @@ struct UpstoxSyncView: View {
                     } header: {
                         Text("At Upstox, not in Third Eye")
                     } footer: {
-                        Text("Track it to get alerts, the trade watch and the Lock Screen card. Its stop and targets start 5% away as placeholders — set your real ones with Edit plan.")
+                        Text("Track it to get alerts, the trade watch and the Lock Screen card. Its stop and targets start 5% away as placeholders — set your real ones with Edit plan. “As investment” tracks a long-term holding without a stop or targets: it shows in Portfolio and the monthly investment list decides when to sell.")
                     }
                 }
 

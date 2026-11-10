@@ -77,7 +77,7 @@ final class LossStudy {
     /// Studies closed losing trades (last 30 days) that have no post-mortem yet — a few a day, app open only.
     func checkDue(trades: TradeStore, market: MarketStore, analyses: AnalysisStore, settings: AppSettings) async {
         let due = trades.trades.filter { t in
-            t.isLoss && t.postMortem == nil && errors[t.id] == nil
+            t.isLoss && !t.isInvestment && t.postMortem == nil && errors[t.id] == nil
                 && (t.closedAt.map { Date().timeIntervalSince($0) < 30 * 86_400 } ?? false)
         }
         for t in due.prefix(1) where studiedToday < Self.maxPerDay {
