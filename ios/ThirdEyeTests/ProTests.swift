@@ -634,4 +634,39 @@ struct ProShadowTests {
         let muchLater = try #require(InvestmentBuilder.build(rows, universe: "NIFTY 200", niftyClose: 25_100, previous: checked, now: base.addingTimeInterval(90 * 86_400)))
         #expect(muchLater.entries[0].fundamentals == nil)
     }
+
+    @Test func monthlyRuleBuysHoldsAndSellsWithABuffer() throws {
+        func key(_ n: Int) -> String { "ISIN:INE\(String(format: "%09d", n))" }
+        func row(_ n: Int, mom: Double, uptrend: Bool = true) -> ScreenRow {
+            var r = ScreenRow(instrument: Instrument(id: "NSE_EQ|INE\(String(format: "%09d", n))", provider: .upstox, symbol: "S\(n)", name: "S\(n)",
+                                                     exchange: "NSE", segment: "NSE_EQ", kind: .equity, currency: "INR"),
+                              direction: "long", codeScore: 1, summary: "")
+            r.strength = Strength(mom12: mom, mom6: nil, belowHigh: 2, uptrend: uptrend)
+            r.price = 100
+            return r
+        }
+        // S99 … S70 by strength (S99 strongest); S5 out of its uptrend.
+        var rows = (70..<100).map { row($0, mom: Double($0)) }
+        rows.append(row(5, mom: 300, uptrend: false))
+        let list = try #require(InvestmentBuilder.build(rows, universe: "NIFTY 200", niftyClose: 25_000, now: base))
+        #expect(list.ranks?[key(99)] == 1 && list.ranks?[key(5)] == nil)
+
+        // Nothing held: the whole list is BUY.
+        let none = InvestmentBuilder.advice(list, held: [:], swing: [])
+        #expect(list.entries.allSatisfy { none.entries[$0.instrument.id]?.action == .buy })
+
+        // Held: S99 (rank 1, on the list), S82 (rank 18: outside the 15, inside the 20 → keep),
+        // S75 (rank 25 → sell), S5 (no uptrend → sell), S90 (a swing trade), XYZ (not scanned).
+        let held = [key(99): "S99", key(82): "S82", key(81): "S81", key(75): "S75", key(5): "S5", key(90): "S90", "ISIN:INE000000XYZ": "XYZ"]
+        let a = InvestmentBuilder.advice(list, held: held, swing: [key(90)])
+        let byKey = Dictionary(uniqueKeysWithValues: a.holdings.map { ($0.key, $0.advice.action) })
+        #expect(byKey[key(82)] == .hold && byKey[key(75)] == .sell && byKey[key(5)] == .sell && byKey["ISIN:INE000000XYZ"] == .outside)
+        #expect(byKey[key(99)] == nil && byKey[key(90)] == nil, "held stocks that are on the list show on the list itself")
+        let e = { (n: Int) in a.entries["NSE_EQ|INE\(String(format: "%09d", n))"]?.action }
+        #expect(e(99) == .hold && e(90) == .swing)
+        // Three kept (S99, S82, S81) leave 12 places; 13 list stocks are not held, so the last one (S85) waits.
+        #expect(byKey[key(81)] == .hold)
+        #expect(a.entries.values.filter { $0.action == .buy }.count == 12)
+        #expect(e(85) == .full)
+    }
 }

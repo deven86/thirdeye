@@ -6,9 +6,23 @@ struct InvestmentListView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(MarketStore.self) private var market
     @Environment(InvestmentStore.self) private var store
+    @Environment(UpstoxSync.self) private var upstoxSync
+    @Environment(TradeStore.self) private var trades
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @State private var confirmCheck: InvestmentEntry?
+    @State private var analyse: Instrument?
+    @State private var syncing = false
+
+    /// Open swing trades in Third Eye (their own plan decides, not the list).
+    private var swingKeys: Set<String> {
+        Set(trades.trades.filter { ($0.status == .open || $0.status == .upcoming) && $0.mode == .real && !$0.takeProfits.isEmpty }
+            .map { UpstoxReconciler.productKey($0.instrument.id) })
+    }
+
+    private func advice(_ list: InvestmentList) -> (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) {
+        InvestmentBuilder.advice(list, held: upstoxSync.heldShares ?? [:], swing: swingKeys)
+    }
 
     private let universe = IndiaUniverse.nifty200
     private var estimate: Double { InvestmentStore.fundamentalsEstimate(settings: settings) }
@@ -17,8 +31,10 @@ struct InvestmentListView: View {
         List { Group {
             buildSection
             if let list = store.latest {
+                let a = advice(list)
+                actionSection(list, holdings: a.holdings)
+                listSection(list, advice: a.entries)
                 returnSection(list)
-                listSection(list)
             }
             if store.lists.count > 1 { earlierSection }
             Section("Read this first") {
@@ -39,6 +55,7 @@ struct InvestmentListView: View {
                 Task { await store.checkFundamentals(listID: list.id, instrumentID: entry.instrument.id, settings: settings) }
             }
         }
+        .sheet(item: $analyse) { AnalyseSheet(instrument: $0, startProfile: .longTerm) }
         .task {
             if let list = store.latest, store.returns[list.id] == nil { await store.refreshReturns(list, market: market) }
         }
@@ -116,10 +133,70 @@ struct InvestmentListView: View {
 
     // MARK: The list
 
-    private func listSection(_ list: InvestmentList) -> some View {
+    // MARK: What to do this month
+
+    @ViewBuilder
+    private func actionSection(_ list: InvestmentList, holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) -> some View {
+        Section {
+            if list.ranks == nil {
+                Label("This list was built before Buy/Hold/Sell existed. Rebuild it once to get the labels.", systemImage: "arrow.clockwise")
+                    .font(.callout).foregroundStyle(palette.warning)
+            } else if upstoxSync.heldShares == nil {
+                Text("Read your Upstox holdings to see what to hold or sell. Until then every stock on the list shows as if you held none of them.")
+                    .font(.callout).foregroundStyle(palette.textSecondary)
+            } else if holdings.isEmpty {
+                Text("None of your other Upstox holdings needs a decision from this list.").font(.callout).foregroundStyle(palette.textSecondary)
+            }
+            ForEach(holdings, id: \.key) { h in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        actionChip(h.advice.action)
+                        Text(h.symbol).font(.callout.weight(.semibold))
+                        Spacer()
+                        if let i = instrument(h.symbol) {
+                            Button("Analyse") { analyse = i }.font(.caption.weight(.semibold)).buttonStyle(.borderless)
+                        }
+                    }
+                    Text(h.advice.reason).font(.caption).foregroundStyle(palette.textSecondary)
+                }
+            }
+            Button {
+                syncing = true
+                Task {
+                    await upstoxSync.sync(trades: trades, market: market, settings: settings)
+                    syncing = false
+                }
+            } label: {
+                Label(syncing ? "Reading Upstox…" : "Read my Upstox holdings", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .disabled(syncing || !market.upstoxLoggedIn)
+        } header: {
+            ProHeader(title: "What to do this month")
+        } footer: {
+            Text("The rule, once a month after rebuilding the list: BUY the list's stocks you don't hold, up to \(InvestmentBuilder.size) stocks in all. HOLD what you own while it stays among the strongest \(InvestmentBuilder.keepRank) and in its uptrend. SELL what falls out of the top \(InvestmentBuilder.keepRank) or out of its uptrend. Nothing in between — no stop-loss and no target; the monthly check is the exit. Your swing trades are left to their own plans. In the 2012–2026 test, keeping to the top 20 earned about the same as replacing everything that left the top 15, with a quarter fewer trades.")
+        }
+    }
+
+    private func actionChip(_ a: InvestmentAdvice.Action) -> some View {
+        switch a {
+        case .buy: Chip(text: "BUY", color: palette.up)
+        case .full: Chip(text: "LIST FULL", color: palette.neutral)
+        case .hold: Chip(text: "HOLD", color: palette.accent)
+        case .sell: Chip(text: "SELL", color: palette.down)
+        case .swing: Chip(text: "SWING TRADE", color: palette.neutral)
+        case .outside: Chip(text: "NOT ON LIST", color: palette.neutral)
+        }
+    }
+
+    private func instrument(_ symbol: String) -> Instrument? {
+        market.index.search(symbol, filter: .indiaStocks, limit: 5)
+            .first { $0.symbol.caseInsensitiveCompare(symbol) == .orderedSame && $0.exchange == "NSE" }
+    }
+
+    private func listSection(_ list: InvestmentList, advice: [String: InvestmentAdvice]) -> some View {
         Section {
             ForEach(list.entries) { e in
-                entryRow(e, change: store.returns[list.id]?.byStock[e.instrument.id])
+                entryRow(e, change: store.returns[list.id]?.byStock[e.instrument.id], advice: list.ranks == nil ? nil : advice[e.instrument.id])
             }
         } header: {
             Text("\(list.universe) · \(list.at.formatted(date: .abbreviated, time: .omitted))")
@@ -128,8 +205,14 @@ struct InvestmentListView: View {
         }
     }
 
-    private func entryRow(_ e: InvestmentEntry, change: Double?) -> some View {
+    private func entryRow(_ e: InvestmentEntry, change: Double?, advice: InvestmentAdvice?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
+            if let advice {
+                HStack(spacing: 8) {
+                    actionChip(advice.action)
+                    Text(advice.reason).font(.caption2).foregroundStyle(palette.textSecondary).lineLimit(2)
+                }
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("\(e.rank).").font(.callout.monospacedDigit()).foregroundStyle(palette.textSecondary)
                 VStack(alignment: .leading, spacing: 1) {
@@ -150,6 +233,12 @@ struct InvestmentListView: View {
                 }
             }
             fundamentals(e)
+            Button {
+                analyse = e.instrument
+            } label: {
+                Label("Full analysis (Long-term)", systemImage: "sparkles").font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
         }
     }
 

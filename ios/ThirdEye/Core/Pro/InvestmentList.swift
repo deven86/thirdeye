@@ -32,6 +32,30 @@ nonisolated struct InvestmentList: Codable, Hashable, Sendable, Identifiable {
     var inUptrend: Int
     var niftyClose: Double?
     var entries: [InvestmentEntry]
+    /// Rank of every stock in an uptrend on the day (product key → 1, 2, 3 …), for the Hold/Sell rule.
+    var ranks: [String: Int]? = nil
+    /// Every stock that was screened (product key → symbol): a holding outside this set is not judged.
+    var scanned: [String: String]? = nil
+}
+
+/// What the monthly rule says about one stock.
+nonisolated struct InvestmentAdvice: Hashable, Sendable {
+    nonisolated enum Action: String, Sendable {
+        /// On the list, you don't hold it, and there is room.
+        case buy
+        /// On the list, but your 15 places are taken by stocks that still qualify.
+        case full
+        /// You hold it and it is still among the strongest 20 in an uptrend.
+        case hold
+        /// You hold it and it fell out of the strongest 20 or out of its uptrend.
+        case sell
+        /// You hold it as a swing trade: its own plan decides, not this list.
+        case swing
+        /// You hold it but it is not in the scanned list (NIFTY 200), so the rule says nothing.
+        case outside
+    }
+    var action: Action
+    var reason: String
 }
 
 /// How a list has done since it was made (equal amounts in every stock), next to NIFTY 50.
@@ -72,8 +96,63 @@ nonisolated enum InvestmentBuilder {
             entries.append(e)
         }
         guard !entries.isEmpty else { return nil }
+        var ranks: [String: Int] = [:]
+        for (i, row) in ranked.enumerated() where row.strength != nil {
+            ranks[UpstoxReconciler.productKey(row.instrument.id)] = i + 1
+        }
+        var scanned: [String: String] = [:]
+        for row in rows { scanned[UpstoxReconciler.productKey(row.instrument.id)] = row.instrument.symbol }
         return InvestmentList(at: now, universe: universe, screened: rows.count, inUptrend: ranked.count,
-                              niftyClose: niftyClose, entries: entries)
+                              niftyClose: niftyClose, entries: entries, ranks: ranks, scanned: scanned)
+    }
+
+    /// Keep a stock you hold while it stays among this many strongest (and in its uptrend). Tested on NIFTY 200,
+    /// 2012–2026: keeping to the top 20 earned about the same as selling everything that left the top 15, with a
+    /// quarter fewer trades and a smaller worst fall; keeping to the top 30 earned about 2 points a year less.
+    static let keepRank = 20
+
+    /// The monthly rule. `held`: product key → symbol of the shares you own. `swing`: product keys of stocks you
+    /// hold as an open swing trade in Third Eye (their own plan decides). Returns advice for every list entry
+    /// (by instrument id) and for every holding that is not on the list (by product key).
+    static func advice(_ list: InvestmentList, held: [String: String], swing: Set<String>)
+        -> (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) {
+        let ranks = list.ranks ?? [:]
+        let scanned = list.scanned ?? [:]
+        var holdingsOut: [(key: String, symbol: String, advice: InvestmentAdvice)] = []
+        var kept = 0
+        var heldAdvice: [String: InvestmentAdvice] = [:]
+        for (key, symbol) in held.sorted(by: { (ranks[$0.key] ?? .max, $0.value) < (ranks[$1.key] ?? .max, $1.value) }) {
+            let a: InvestmentAdvice
+            if swing.contains(key) {
+                a = .init(action: .swing, reason: "An open swing trade in Third Eye — follow its own stop, target and time limit.")
+            } else if let r = ranks[key], r <= keepRank {
+                kept += 1
+                a = .init(action: .hold, reason: "Number \(r) by 12-month strength and still in its uptrend — keep it (the rule keeps anything in the top \(keepRank)).")
+            } else if let r = ranks[key] {
+                a = .init(action: .sell, reason: "Dropped to number \(r) by 12-month strength — outside the top \(keepRank). Sell this month and use the money for a BUY.")
+            } else if scanned[key] != nil {
+                a = .init(action: .sell, reason: "No longer in an uptrend (below its 200-day average, or the 50-day below the 200-day). Sell this month.")
+            } else {
+                a = .init(action: .outside, reason: "Not in \(list.universe), so the list says nothing about it. Judge it with a full analysis.")
+            }
+            heldAdvice[key] = a
+            holdingsOut.append((key, symbol, a))
+        }
+        var entries: [String: InvestmentAdvice] = [:]
+        var slots = max(size - kept, 0)
+        for e in list.entries.sorted(by: { $0.rank < $1.rank }) {
+            let key = UpstoxReconciler.productKey(e.instrument.id)
+            if let a = heldAdvice[key] {
+                entries[e.instrument.id] = a
+            } else if slots > 0 {
+                slots -= 1
+                entries[e.instrument.id] = .init(action: .buy, reason: "Number \(e.rank) on this month's list and you don't hold it.")
+            } else {
+                entries[e.instrument.id] = .init(action: .full, reason: "Your \(size) places are taken by stocks that still qualify. Buy it only after one of them is sold.")
+            }
+        }
+        let listKeys = Set(list.entries.map { UpstoxReconciler.productKey($0.instrument.id) })
+        return (entries, holdingsOut.filter { !listKeys.contains($0.key) })
     }
 
     /// Equal amounts in every stock, from the list's prices to `prices` (instrument id → price now).

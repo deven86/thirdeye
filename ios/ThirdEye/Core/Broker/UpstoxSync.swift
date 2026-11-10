@@ -23,6 +23,16 @@ final class UpstoxSync {
         ignored = Set(UserDefaults.standard.stringArray(forKey: Self.ignoredKey) ?? [])
     }
 
+    /// Cash shares you hold at Upstox from the last check: product key (ISIN) → symbol. Nil before the first check.
+    var heldShares: [String: String]? {
+        guard let snapshot else { return nil }
+        var out: [String: String] = [:]
+        for p in snapshot.positions where p.quantity > 0 && p.instrumentKey.contains("_EQ|") {
+            out[UpstoxReconciler.productKey(p.instrumentKey)] = p.symbol
+        }
+        return out
+    }
+
     /// Shares and cash at Upstox from the last check, as one number to size against (Pro mode → Sizing).
     var account: ProSizing.Account? {
         guard let snapshot else { return nil }

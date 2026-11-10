@@ -8,6 +8,8 @@ struct AnalyseSheet: View {
     @Environment(MarketStore.self) private var market
     @Environment(AnalysisStore.self) private var store
     let instrument: Instrument
+    /// Holding style to start with (the investment list opens it on Long-term).
+    var startProfile: HoldingProfile? = nil
 
     @State private var profile: HoldingProfile = .swing
     @State private var engine = AnalysisEngine()
@@ -36,7 +38,10 @@ struct AnalyseSheet: View {
             }
         }
         .interactiveDismissDisabled(engine.isRunning)
-        .onAppear { skip = settings.skippedStages(for: profile) }
+        .onAppear {
+            if let startProfile, engine.phase == .idle { profile = startProfile }
+            skip = settings.skippedStages(for: profile)
+        }
         .onChange(of: profile) { _, p in skip = settings.skippedStages(for: p) }
     }
 
