@@ -232,7 +232,8 @@ struct ProPlanTests {
     }
 
     @Test func roomToResistanceIsANoteNotABlock() {
-        let zones = [Levels.Zone(price: 104, touches: 3, kind: .resistance), Levels.Zone(price: 120, touches: 2, kind: .resistance)]
+        let zones = [Levels.Zone(kind: .resistance, price: 104, low: 103.5, high: 104.5, touches: 3, lastTouch: 290),
+                     Levels.Zone(kind: .resistance, price: 120, low: 119.5, high: 120.5, touches: 2, lastTouch: 250)]
         let note = ProPlan.roomNote(zones: zones, long: true, entry: 100, risk: 5, target: 110)
         #expect(note?.contains("0.8R") == true && note?.contains("beyond") == true)
         #expect(ProPlan.roomNote(zones: [], long: true, entry: 100, risk: 5, target: 110)?.hasPrefix("No resistance") == true)
