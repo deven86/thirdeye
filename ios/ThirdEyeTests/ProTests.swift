@@ -136,6 +136,13 @@ struct ChargesTests {
         #expect(first - second > 20, "only the first sell of the day carries the ₹20 + GST DP charge")
         #expect(abs((fees[buy.id] ?? 0) - Charges.order(value: 1_000, isBuy: true).total) < 0.01)
 
+        // One order filled in two pieces seconds apart pays brokerage once.
+        var split = trade(tps: classic)
+        let piece1 = Fill(kind: .exit, date: base, price: 105, quantity: 2)
+        let piece2 = Fill(kind: .exit, date: base.addingTimeInterval(10), price: 105, quantity: 2)
+        split.fills += [piece1, piece2]
+        #expect((Charges.fees(for: split)[piece2.id] ?? 9) < 1)
+
         // Bought and sold on one day: no DP charge, STT only on the sell at the intraday rate.
         var day = trade(tps: classic)
         day.fills[0].date = base

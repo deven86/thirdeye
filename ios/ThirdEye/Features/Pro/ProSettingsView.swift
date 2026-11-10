@@ -121,7 +121,7 @@ struct ProSettingsView: View {
             } header: {
                 Text("The ten stages")
             } footer: {
-                Text("Candle patterns were right 51.7% of the time against a 52.3% base rate — no better than chance — so they stop counting as signals. The daily and weekly stages are told about 12-month strength, the uptrend, distance from the high, stretch, room to resistance and the market instead. Stages 5, 6 and 9 run three times and the middle score counts, because one answer alone moved by several points on the same data; this adds a little cost and about a minute. Positional and Long-term analyses also collect fundamentals (growth, return on equity, debt, valuation, pledged shares). Longer reuse follows your “Reuse news & context” setting: if that is Off, nothing is reused.")
+                Text("Candle patterns were right 51.7% of the time against a 52.3% base rate — no better than chance — so they stop counting as signals. The daily and short-term stages are told about 12-month strength, the uptrend, distance from the high, stretch, room to resistance and the market instead. Stages 5, 6 and 9 run three times and the middle score counts, because one answer alone moved by several points on the same data; this adds a little cost and about a minute. Positional and Long-term analyses also collect fundamentals (growth, return on equity, debt, valuation, pledged shares). Longer reuse follows your “Reuse news & context” setting: if that is Off, nothing is reused.")
             }
 
             Section("Good to know") {

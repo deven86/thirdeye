@@ -138,13 +138,19 @@ nonisolated enum Charges {
             let buyShare = bought > 0 ? squared / bought : 0
             let sellShare = sold > 0 ? squared / sold : 0
             var dpCharged = false
+            // Brokerage is per order, and one order can fill in several pieces: fills on the same side less than a
+            // minute apart count as one order.
+            var lastBuy: Date?, lastSell: Date?
             for f in fills.sorted(by: { $0.date < $1.date }) where f.quantity > 0 && f.price > 0 {
                 let buy = isBuy(f)
                 let value = f.price * f.quantity
                 let same = value * (buy ? buyShare : sellShare)
                 let delivered = value - same
+                let previous = buy ? lastBuy : lastSell
+                let sameOrder = previous.map { f.date.timeIntervalSince($0) < 60 } ?? false
+                if buy { lastBuy = f.date } else { lastSell = f.date }
                 var l = Leg()
-                l.brokerage = rates.brokeragePerOrder
+                l.brokerage = sameOrder ? 0 : rates.brokeragePerOrder
                 l.stt = delivered * rates.sttDelivery + (buy ? 0 : same * rates.sttIntradaySell)
                 l.exchange = value * rates.exchange
                 l.stamp = buy ? delivered * rates.stampDelivery + same * rates.stampIntraday : 0

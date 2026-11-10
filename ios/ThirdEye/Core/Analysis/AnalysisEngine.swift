@@ -105,7 +105,7 @@ final class AnalysisEngine {
         // Pro mode: every flag is false when it is off, and then nothing below differs from the classic run.
         let pro = context.settings.pro
         let proPlan = pro.plan && ProPlan.applies(to: profile)
-        let stageSpecs = pro.stages ? ProStages.specs(profile: profile) : StageSpec.all
+        let stageSpecs = pro.stages || proPlan ? ProStages.specs(profile: profile, facts: pro.stages, plan: proPlan) : StageSpec.all
         let promptVersion = pro.stages ? ProStages.promptVersion : StageSpec.promptVersion
         if pro.any {
             run?.pro = pro

@@ -145,9 +145,12 @@ nonisolated enum ProStages {
 
     static func wantsFundamentals(_ profile: HoldingProfile) -> Bool { profile == .positional || profile == .longTerm }
 
-    static func specs(profile: HoldingProfile) -> [StageSpec] {
+    /// `facts` (Pro → Stage facts) rewrites stages 3, 5, 6 and 9; `plan` (Pro → Plan shape, daily-chart styles)
+    /// rewrites the final stage so it asks for the stop and time the Pro plan is built from.
+    static func specs(profile: HoldingProfile, facts: Bool = true, plan: Bool = true) -> [StageSpec] {
         StageSpec.all.map { base in
             var s = base
+            guard base.id == 10 ? plan : facts else { return s }
             switch base.id {
             case 3 where wantsFundamentals(profile):
                 s.maxSearches = 3
