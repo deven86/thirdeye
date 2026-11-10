@@ -1,0 +1,436 @@
+##### a1_screen
+rows 131192 eligible 128370 after glitch filter 127774
+
+== Rank correlation (IC) of each number with the next 10 / 20 trading days' return, all eligible stocks
+factor                          IC10      t    IC20      t
+score                          0.008    1.5   0.011    1.4
+score_raw                      0.009    1.8   0.012    1.5
+lean                           0.001    0.2   0.001    0.1
+adx                            0.018    3.1   0.018    2.0
+relvol                        -0.007   -1.4  -0.003   -0.4
+rs                            -0.009   -1.1  -0.009   -0.8
+roc20                         -0.009   -1.1  -0.009   -0.8
+roc5                          -0.023   -3.5  -0.000   -0.0
+rsi                           -0.007   -0.9  -0.001   -0.1
+ext                           -0.015   -2.0  -0.009   -0.8
+mom126_21                      0.024    2.7   0.025    2.0
+mom252_21                      0.042    4.4   0.050    3.4
+hi252                          0.023    2.2   0.029    1.9
+atrp                          -0.009   -0.9   0.001    0.1
+rsi2                          -0.019   -3.1  -0.008   -0.9
+
+== Among the long rows only (what the India swing scan ranks)
+score                         -0.001   -0.2   0.010    0.9
+lean                          -0.002   -0.2   0.006    0.6
+rs                            -0.015   -2.0  -0.011   -1.0
+ext                           -0.023   -3.1  -0.007   -0.7
+mom126_21                      0.028    3.0   0.035    2.7
+hi252                          0.023    2.3   0.033    2.4
+roc5                          -0.025   -3.5  -0.003   -0.3
+
+== Top picks of the code screen vs the average stock of the same day (excess return, %)
+pick                    10d ex%      t  20d ex%      t  dates
+top 3   by app score        0.08    0.4     0.25    0.6    387
+top 5   by app score        0.11    0.7     0.20    0.6    387
+top 15  by app score        0.03    0.3     0.27    1.2    385
+top 30  by app score        0.05    0.6     0.34    2.2    374
+top 15, 2011-2015         -0.12   -0.6     0.38    0.8    121
+top 15, 2016-2020         -0.09   -0.5    -0.24   -0.7    121
+top 15, 2021-2026          0.26    1.6     0.63    1.8    143
+bottom 15 (long rows)      0.01    0.2     0.02    0.1    385
+
+== Average stock (all eligible): mean forward return per period, % (shows the upward drift of today's index members)
+10 days: 0.68 % ; share of dates positive 59.3
+20 days: 1.53 % ; share of dates positive 63.5
+##### a2_screen2
+Excess return of the top picks over the average stock of the same day (%, and t-statistic)
+screen                                       period         10d     t     20d     t
+app score, top 5 (long rows)                 2011-2026     0.11   0.7    0.20   0.6
+app score, top 5 (long rows)                 2011-2015    -0.13  -0.5    0.59   1.0
+app score, top 5 (long rows)                 2016-2020    -0.08  -0.3   -0.48  -0.9
+app score, top 5 (long rows)                 2021-2026     0.48   1.7    0.45   0.8
+
+app score, top 15 (long rows)                2011-2026     0.03   0.3    0.27   1.2
+app score, top 15 (long rows)                2011-2015    -0.12  -0.6    0.38   0.8
+app score, top 15 (long rows)                2016-2020    -0.09  -0.5   -0.24  -0.7
+app score, top 15 (long rows)                2021-2026     0.26   1.6    0.63   1.8
+
+12-month momentum, top 15                    2011-2026     0.56   4.4    1.13   4.1
+12-month momentum, top 15                    2011-2015     0.69   3.4    1.50   3.3
+12-month momentum, top 15                    2016-2020     0.30   1.4    0.73   1.5
+12-month momentum, top 15                    2021-2026     0.66   2.9    1.16   2.4
+
+momentum block, top 15                       2011-2026     0.38   3.2    0.77   3.1
+momentum block, top 15                       2011-2015     0.46   2.4    1.06   2.4
+momentum block, top 15                       2016-2020     0.21   1.0    0.45   1.0
+momentum block, top 15                       2021-2026     0.45   2.2    0.81   2.0
+
+momentum block, uptrend only, top 15         2011-2026     0.37   3.2    0.79   3.2
+momentum block, uptrend only, top 15         2011-2015     0.46   2.4    1.04   2.3
+momentum block, uptrend only, top 15         2016-2020     0.19   0.9    0.45   1.0
+momentum block, uptrend only, top 15         2021-2026     0.45   2.2    0.89   2.2
+
+v2 = momentum + pullback, top 15             2011-2026     0.45   4.0    0.53   2.4
+v2 = momentum + pullback, top 15             2011-2015     0.86   5.0    1.50   4.1
+v2 = momentum + pullback, top 15             2016-2020     0.08   0.4    0.17   0.4
+v2 = momentum + pullback, top 15             2021-2026     0.42   2.2    0.01   0.0
+
+v2, uptrend only, top 15                     2011-2026     0.41   3.7    0.55   2.5
+v2, uptrend only, top 15                     2011-2015     0.75   4.1    1.43   3.6
+v2, uptrend only, top 15                     2016-2020     0.08   0.4    0.20   0.5
+v2, uptrend only, top 15                     2021-2026     0.41   2.1    0.11   0.3
+
+v2, uptrend only, top 5                      2011-2026     0.78   4.6    0.49   1.4
+v2, uptrend only, top 5                      2011-2015     1.42   5.3    2.00   3.6
+v2, uptrend only, top 5                      2016-2020     0.13   0.4   -0.06  -0.1
+v2, uptrend only, top 5                      2021-2026     0.80   2.7   -0.34  -0.6
+
+pullback only (weakest 5 days), top 15       2011-2026     0.22   1.9    0.06   0.3
+pullback only (weakest 5 days), top 15       2011-2015     0.49   2.3    0.44   0.9
+pullback only (weakest 5 days), top 15       2016-2020     0.56   2.7    0.44   1.2
+pullback only (weakest 5 days), top 15       2021-2026    -0.31  -1.8   -0.60  -1.7
+
+pullback inside uptrend, top 15              2011-2026     0.18   1.8    0.18   0.9
+pullback inside uptrend, top 15              2011-2015     0.57   3.3    0.86   2.3
+pullback inside uptrend, top 15              2016-2020     0.09   0.5    0.13   0.4
+pullback inside uptrend, top 15              2021-2026    -0.08  -0.5   -0.37  -1.2
+
+== Market regime: average stock's next-10-day return (%), by the state of the market on the signal day
+all                                            n=389  10d   0.64%  (share of periods up   58%)   20d   1.42%
+NIFTY above its 50-day average                 n=244  10d   0.91%  (share of periods up   64%)   20d   1.58%
+NIFTY below its 50-day average                 n=145  10d   0.17%  (share of periods up   49%)   20d   1.16%
+NIFTY above its 200-day average                n=279  10d   0.65%  (share of periods up   60%)   20d   1.34%
+NIFTY below its 200-day average                n=110  10d   0.62%  (share of periods up   53%)   20d   1.64%
+breadth >= 60% (stocks above 50-day avg)       n=189  10d   0.69%  (share of periods up   60%)   20d   1.46%
+breadth 40-60%                                 n= 98  10d   0.89%  (share of periods up   63%)   20d   0.91%
+breadth <= 40%                                 n=102  10d   0.30%  (share of periods up   50%)   20d   1.88%
+breadth <= 25%                                 n= 58  10d   0.49%  (share of periods up   48%)   20d   2.52%
+India VIX < 15                                 n=152  10d   0.44%  (share of periods up   56%)   20d   0.93%
+India VIX 15-20                                n=149  10d   0.32%  (share of periods up   55%)   20d   0.97%
+India VIX 20-25                                n= 58  10d   1.45%  (share of periods up   67%)   20d   2.44%
+India VIX >= 25                                n= 30  10d   1.64%  (share of periods up   67%)   20d   4.13%
+
+Volatility of the average stock's 10-day return by regime (std, %):
+  NIFTY above 200d     std  3.41  worst -12.41  best  11.74
+  NIFTY below 200d     std  4.57  worst -25.42  best  18.54
+  VIX < 15             std  3.04  worst  -8.07  best   7.93
+  VIX >= 20            std  5.13  worst -25.42  best  18.54
+##### a3_exits all
+
+== all: stop 1.5 ATR, time limit 10 trading days
+exit rule                                 trades   avgR   net%  win%  avgW   avgL stop1st  TP1%  TP2% sells  days | net R after fixed charges at risk of Rs 200 / 500 / 1000 / 2000
+app 5-step (30/25/20/15 +10% runner)      127774  0.059  0.003  50.7  0.90  -0.92    38.2  42.9  15.7  1.66   7.3 | -0.496  -0.197  -0.097  -0.047
+app 3-step (40/35 +25% runner)            127774  0.056 -0.000  50.8  0.89  -0.92    38.2  42.9  15.7  1.59   7.3 | -0.485  -0.194  -0.097  -0.049
+all out at 1R                             127774  0.041 -0.015  51.0  0.86  -0.92    38.2  42.9   0.0  1.00   5.6 | -0.369  -0.157  -0.086  -0.051
+all out at 1.5R                           127774  0.058  0.002  45.8  1.07  -0.90    40.7  27.1   0.0  1.00   6.6 | -0.352  -0.140  -0.069  -0.034
+all out at 2R                             127774  0.069  0.012  44.2  1.15  -0.89    41.3  16.6   0.0  1.00   7.2 | -0.342  -0.129  -0.059  -0.023
+all out at 3R                             127774  0.078  0.022  43.6  1.20  -0.89    41.6   6.1   0.0  1.00   7.6 | -0.332  -0.120  -0.049  -0.014
+half at 2R, rest trails 3 ATR             127774  0.072  0.016  44.2  1.16  -0.89    41.3  16.6   0.0  1.17   7.8 | -0.375  -0.140  -0.062  -0.023
+half at 1.5R (BE), rest at 3R             127774  0.067  0.010  45.8  1.09  -0.90    40.7  27.1   6.0  1.27   7.5 | -0.404  -0.155  -0.073  -0.031
+no targets, 3 ATR trail                   127774  0.074  0.018  42.9  1.20  -0.87    43.8   0.0   0.0  1.00   7.7 | -0.336  -0.124  -0.053  -0.018
+app 5-step, BE only after TP2             127774  0.064  0.008  46.7  1.02  -0.88    38.2  42.9  16.6  1.68   7.8 | -0.494  -0.193  -0.093  -0.042
+all out at 2R, BE once +1R                127774  0.064  0.007  38.8  1.21  -0.76    38.2  15.7   0.0  1.00   6.8 | -0.347  -0.134  -0.063  -0.028
+
+== all: stop 1.5 ATR, time limit 20 trading days
+exit rule                                 trades   avgR   net%  win%  avgW   avgL stop1st  TP1%  TP2% sells  days | net R after fixed charges at risk of Rs 200 / 500 / 1000 / 2000
+app 5-step (30/25/20/15 +10% runner)      127774  0.085  0.028  52.1  1.01  -1.04    45.2  50.9  24.9  1.92  10.2 | -0.533  -0.196  -0.084  -0.028
+app 3-step (40/35 +25% runner)            127774  0.082  0.025  52.3  1.00  -1.04    45.2  50.9  24.9  1.76  10.6 | -0.503  -0.186  -0.080  -0.027
+all out at 1R                             127774  0.055 -0.002  52.6  0.94  -1.04    45.2  50.9   0.0  1.00   6.5 | -0.356  -0.143  -0.072  -0.037
+all out at 1.5R                           127774  0.086  0.029  44.7  1.33  -1.02    51.1  38.6   0.0  1.00   8.6 | -0.325  -0.112  -0.042  -0.006
+all out at 2R                             127774  0.108  0.052  41.0  1.58  -1.01    53.7  28.6   0.0  1.00  10.1 | -0.302  -0.090  -0.019   0.016
+all out at 3R                             127774  0.141  0.085  38.8  1.80  -1.01    55.1  15.0   0.0  1.00  11.7 | -0.269  -0.057   0.014   0.049
+half at 2R, rest trails 3 ATR             127774  0.125  0.069  41.0  1.63  -1.01    53.7  28.6   0.0  1.29  12.3 | -0.352  -0.100  -0.016   0.027
+half at 1.5R (BE), rest at 3R             127774  0.107  0.050  44.7  1.38  -1.02    51.1  38.6  14.3  1.39  11.1 | -0.393  -0.127  -0.039   0.006
+no targets, 3 ATR trail                   127774  0.134  0.077  36.9  1.78  -0.92    59.8   0.0   0.0  1.00  11.9 | -0.277  -0.064   0.006   0.042
+app 5-step, BE only after TP2             127774  0.106  0.049  43.0  1.36  -0.94    45.2  50.9  28.6  2.01  12.5 | -0.532  -0.183  -0.067  -0.009
+all out at 2R, BE once +1R                127774  0.089  0.033  32.1  1.70  -0.75    45.2  24.9   0.0  1.00   8.9 | -0.321  -0.109  -0.038  -0.003
+
+== all: stop 2.0 ATR, time limit 10 trading days
+exit rule                                 trades   avgR   net%  win%  avgW   avgL stop1st  TP1%  TP2% sells  days | net R after fixed charges at risk of Rs 200 / 500 / 1000 / 2000
+app 5-step (30/25/20/15 +10% runner)      127774  0.059  0.017  50.7  0.77  -0.76    28.0  33.4   8.7  1.45   8.4 | -0.436  -0.164  -0.074  -0.029
+app 3-step (40/35 +25% runner)            127774  0.057  0.015  50.8  0.77  -0.76    28.0  33.4   8.7  1.42   8.5 | -0.432  -0.164  -0.074  -0.030
+all out at 1R                             127774  0.049  0.007  50.8  0.75  -0.76    28.0  33.4   0.0  1.00   7.1 | -0.347  -0.135  -0.064  -0.029
+all out at 1.5R                           127774  0.061  0.018  48.1  0.85  -0.75    28.8  17.3   0.0  1.00   8.0 | -0.336  -0.123  -0.053  -0.017
+all out at 2R                             127774  0.066  0.024  47.5  0.87  -0.75    29.0   8.9   0.0  1.00   8.4 | -0.330  -0.118  -0.047  -0.012
+all out at 3R                             127774  0.068  0.026  47.3  0.88  -0.75    29.0   2.5   0.0  1.00   8.6 | -0.328  -0.116  -0.045  -0.010
+half at 2R, rest trails 3 ATR             127774  0.066  0.024  47.5  0.87  -0.75    29.0   8.9   0.0  1.09   8.6 | -0.350  -0.126  -0.051  -0.014
+half at 1.5R (BE), rest at 3R             127774  0.064  0.021  48.1  0.85  -0.75    28.8  17.3   2.5  1.17   8.6 | -0.371  -0.135  -0.057  -0.018
+no targets, 3 ATR trail                   127774  0.063  0.021  46.4  0.88  -0.72    33.6   0.0   0.0  1.00   8.5 | -0.333  -0.121  -0.050  -0.015
+app 5-step, BE only after TP2             127774  0.062  0.019  49.2  0.81  -0.75    28.0  33.4   8.9  1.46   8.7 | -0.434  -0.162  -0.071  -0.026
+all out at 2R, BE once +1R                127774  0.063  0.021  44.6  0.90  -0.68    28.0   8.7   0.0  1.00   8.2 | -0.333  -0.121  -0.050  -0.015
+
+== all: stop 2.0 ATR, time limit 20 trading days
+exit rule                                 trades   avgR   net%  win%  avgW   avgL stop1st  TP1%  TP2% sells  days | net R after fixed charges at risk of Rs 200 / 500 / 1000 / 2000
+app 5-step (30/25/20/15 +10% runner)      127774  0.099  0.057  52.9  0.95  -0.95    39.3  47.0  19.0  1.76  13.4 | -0.468  -0.153  -0.048   0.004
+app 3-step (40/35 +25% runner)            127774  0.096  0.054  53.1  0.94  -0.95    39.3  47.0  19.0  1.66  13.6 | -0.452  -0.149  -0.048   0.003
+all out at 1R                             127774  0.074  0.032  53.2  0.89  -0.95    39.3  47.0   0.0  1.00   9.7 | -0.322  -0.110  -0.039  -0.003
+all out at 1.5R                           127774  0.101  0.058  47.4  1.15  -0.92    42.4  31.4   0.0  1.00  12.0 | -0.296  -0.083  -0.013   0.023
+all out at 2R                             127774  0.121  0.078  45.5  1.27  -0.92    43.3  20.4   0.0  1.00  13.3 | -0.276  -0.063   0.007   0.043
+all out at 3R                             127774  0.137  0.095  44.7  1.34  -0.91    43.7   8.1   0.0  1.00  14.4 | -0.259  -0.047   0.024   0.059
+half at 2R, rest trails 3 ATR             127774  0.127  0.084  45.5  1.28  -0.92    43.3  20.4   0.0  1.20  14.6 | -0.317  -0.076   0.004   0.044
+half at 1.5R (BE), rest at 3R             127774  0.115  0.072  47.4  1.18  -0.92    42.4  31.4   8.0  1.31  14.1 | -0.354  -0.098  -0.013   0.030
+no targets, 3 ATR trail                   127774  0.115  0.072  41.3  1.30  -0.79    53.6   0.0   0.0  1.00  13.5 | -0.282  -0.069   0.001   0.037
+app 5-step, BE only after TP2             127774  0.114  0.072  48.0  1.12  -0.89    39.3  47.0  20.4  1.79  14.8 | -0.460  -0.141  -0.035   0.019
+all out at 2R, BE once +1R                127774  0.106  0.063  38.4  1.35  -0.74    39.3  19.0   0.0  1.00  12.4 | -0.291  -0.078  -0.008   0.028
+##### a4_subsets
+Net R per trade after the 0.25% percentage costs (fixed charges not included). Stop 1.5 ATR, time limit 20 trading days.
+                                                         |   app5     1R     2R     3R  h2+tr  trail  app5b
+all eligible stock-days                        n=127774 |  0.028 -0.002  0.052  0.085  0.069  0.077  0.049
+uptrend (above 200d, 50d above 200d)           n= 70878 |  0.042  0.003  0.066  0.106  0.089  0.103  0.065
+not in an uptrend                              n= 56896 |  0.012 -0.007  0.035  0.057  0.043  0.045  0.030
+NIFTY above its 50-day average                 n= 80310 |  0.043  0.009  0.072  0.113  0.096  0.108  0.071
+NIFTY below its 50-day average                 n= 47464 |  0.003 -0.020  0.017  0.037  0.023  0.026  0.013
+all eligible, 2011-2015                        n= 35141 |  0.018  0.019  0.041  0.051  0.037  0.029  0.035
+all eligible, 2016-2020                        n= 38963 |  0.050  0.014  0.083  0.117  0.095  0.098  0.075
+all eligible, 2021-2026                        n= 53670 |  0.019 -0.027  0.036  0.084  0.070  0.094  0.040
+app code score, top 15 each day                n= 11619 |  0.015 -0.005  0.035  0.059  0.046  0.051  0.032
+app code score, top 5 each day                 n=  3883 |  0.031  0.008  0.043  0.067  0.064  0.086  0.048
+12-month momentum, top 15 each day             n= 11655 |  0.089  0.037  0.109  0.153  0.136  0.159  0.108
+12-month momentum, top 5 each day              n=  3885 |  0.106  0.039  0.120  0.161  0.152  0.179  0.117
+momentum + pullback in uptrend, top 15         n= 11665 |  0.094  0.051  0.128  0.152  0.142  0.146  0.116
+momentum + pullback in uptrend, top 5          n=  3890 |  0.104  0.057  0.133  0.163  0.146  0.157  0.123
+12-month momentum top 15, NIFTY above 50d only n=  7320 |  0.114  0.051  0.147  0.211  0.190  0.221  0.150
+mom+pullback top 15, NIFTY above 50d only      n=  7335 |  0.112  0.063  0.153  0.188  0.175  0.179  0.143
+
+Stop distance (all eligible, time limit 20 days): net R after 0.25% costs, and the same in % of position value
+stop 1.0 ATR | app 5-step (30/25/20/1 netR -0.035 win 49.8% stop-first 49.1% | all out at 2R          netR -0.012 win 36.6% stop-first 62.3% | no targets, 3 ATR trai netR  0.066 win 28.9% stop-first 69.4%
+stop 1.5 ATR | app 5-step (30/25/20/1 netR  0.028 win 52.1% stop-first 45.2% | all out at 2R          netR  0.052 win 41.0% stop-first 53.7% | no targets, 3 ATR trai netR  0.077 win 36.9% stop-first 59.8%
+stop 2.0 ATR | app 5-step (30/25/20/1 netR  0.057 win 52.9% stop-first 39.3% | all out at 2R          netR  0.078 win 45.5% stop-first 43.3% | no targets, 3 ATR trai netR  0.072 win 41.3% stop-first 53.6%
+stop 2.5 ATR | app 5-step (30/25/20/1 netR  0.069 win 53.1% stop-first 31.9% | all out at 2R          netR  0.084 win 48.7% stop-first 33.7% | no targets, 3 ATR trai netR  0.064 win 43.2% stop-first 50.5%
+stop 3.0 ATR | app 5-step (30/25/20/1 netR  0.074 win 53.3% stop-first 24.9% | all out at 2R          netR  0.085 win 50.7% stop-first 25.6% | no targets, 3 ATR trai netR  0.055 win 43.7% stop-first 49.6%
+##### a5_more
+== B. Time limit (12-month momentum top 15, NIFTY above its 50-day average; stop 2 ATR)
+  limit 10d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.072 win 53.0% avgW 0.81 avgL -0.76 stop-first 27.0% target 35.4% sells 1.51 bars  8.4
+  limit 10d  all out at 2R                          n=  7320 netR  0.086 win 49.5% avgW 0.93 avgL -0.74 stop-first 28.2% target 11.1% sells 1.00 bars  8.3
+  limit 10d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.091 win 49.5% avgW 0.94 avgL -0.74 stop-first 28.2% target 11.1% sells 1.11 bars  8.7
+  limit 10d  no targets, 3 ATR trail                n=  7320 netR  0.090 win 48.3% avgW 0.95 avgL -0.71 stop-first 32.9% target  0.0% sells 1.00 bars  8.5
+  limit 20d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.127 win 54.9% avgW 1.01 avgL -0.95 stop-first 37.8% target 49.0% sells 1.85 bars 13.3
+  limit 20d  all out at 2R                          n=  7320 netR  0.164 win 47.9% avgW 1.34 avgL -0.92 stop-first 41.8% target 24.1% sells 1.00 bars 13.0
+  limit 20d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.185 win 47.9% avgW 1.39 avgL -0.92 stop-first 41.8% target 24.1% sells 1.24 bars 14.7
+  limit 20d  no targets, 3 ATR trail                n=  7320 netR  0.177 win 43.6% avgW 1.43 avgL -0.79 stop-first 52.2% target  0.0% sells 1.00 bars 13.5
+  limit 40d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.166 win 55.9% avgW 1.12 avgL -1.04 stop-first 42.9% target 55.2% sells 2.10 bars 17.7
+  limit 40d  all out at 2R                          n=  7320 netR  0.225 win 45.0% avgW 1.75 avgL -1.02 stop-first 52.2% target 36.6% sells 1.00 bars 17.2
+  limit 40d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.267 win 45.0% avgW 1.84 avgL -1.02 stop-first 52.2% target 36.6% sells 1.37 bars 21.5
+  limit 40d  no targets, 3 ATR trail                n=  7320 netR  0.233 win 40.3% avgW 1.73 avgL -0.78 stop-first 58.5% target  0.0% sells 1.00 bars 17.3
+  limit 60d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.171 win 55.8% avgW 1.14 avgL -1.05 stop-first 43.6% target 55.9% sells 2.16 bars 19.4
+  limit 60d  all out at 2R                          n=  7320 netR  0.245 win 43.9% avgW 1.89 avgL -1.05 stop-first 55.0% target 40.7% sells 1.00 bars 18.6
+  limit 60d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.294 win 43.9% avgW 2.00 avgL -1.05 stop-first 55.0% target 40.7% sells 1.41 bars 24.4
+  limit 60d  no targets, 3 ATR trail                n=  7320 netR  0.240 win 40.1% avgW 1.76 avgL -0.78 stop-first 58.7% target  0.0% sells 1.00 bars 18.1
+
+== B2. Same picks, stop 1.5 ATR
+  limit 10d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.076 win 53.2% avgW 0.94 avgL -0.91 stop-first 36.2% target 45.2% sells 1.74 bars  7.3
+  limit 10d  all out at 2R                          n=  7320 netR  0.086 win 46.5% avgW 1.20 avgL -0.88 stop-first 39.7% target 19.2% sells 1.00 bars  7.2
+  limit 10d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.101 win 46.5% avgW 1.23 avgL -0.88 stop-first 39.7% target 19.2% sells 1.19 bars  7.8
+  limit 20d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.114 win 54.6% avgW 1.07 avgL -1.03 stop-first 43.0% target 53.2% sells 2.02 bars 10.3
+  limit 20d  all out at 2R                          n=  7320 netR  0.147 win 43.7% avgW 1.63 avgL -1.01 stop-first 51.3% target 32.0% sells 1.00 bars 10.0
+  limit 20d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.190 win 43.7% avgW 1.73 avgL -1.01 stop-first 51.3% target 32.0% sells 1.32 bars 12.5
+  limit 40d  app 5-step (30/25/20/15 +10% runner)   n=  7320 netR  0.135 win 54.8% avgW 1.12 avgL -1.06 stop-first 44.6% target 55.1% sells 2.14 bars 12.3
+  limit 40d  all out at 2R                          n=  7320 netR  0.182 win 42.0% avgW 1.90 avgL -1.07 stop-first 57.3% target 39.6% sells 1.00 bars 11.6
+  limit 40d  half at 2R, rest trails 3 ATR          n=  7320 netR  0.253 win 42.0% avgW 2.07 avgL -1.07 stop-first 57.3% target 39.6% sells 1.40 bars 16.9
+
+== C. 'Key support broken' during the day: how often does the day still CLOSE back above the level?
+  days where the low went under the support: 50919
+  ... of those, closed back above it the same day: 51%
+  ... dips of less than half an ATR under the level: closed back above 68% of the time
+  after a real daily CLOSE below support, price was higher 5 days later only 53% of the time (n=25116)
+
+== D. Candle patterns: 'worked N% of the time here' against the stock's own base rate
+  stock-pattern pairs (last 5 years): 1568; counted as a signal by the app (8+ cases, 55%+ hit): 444
+  bullish patterns that qualify: 286; average hit 62% vs the same stocks' base rate of rising over any 5 days 53%
+  bearish patterns that qualify: 158; average hit 62% vs base rate of falling 50%
+  ALL bullish patterns pooled: hit 51.7% vs base 52.3%  (n=25694)
+  ALL bearish patterns pooled: hit 46.7% vs base 47.9%  (n=32738)
+    bullEng   n=  8530 hit  50.8%  base  52.3%
+    bearEng   n= 14423 hit  46.8%  base  47.8%
+    hammer    n=  3458 hit  53.3%  base  52.1%
+    star      n=  3532 hit  49.1%  base  47.8%
+    morning   n=  7115 hit  52.0%  base  52.2%
+    evening   n=  4700 hit  48.6%  base  47.7%
+    soldiers  n=  6591 hit  51.8%  base  52.4%
+    crows     n= 10083 hit  44.9%  base  48.1%
+  patterns that did NOT qualify in the earlier 5 years: next 5 years hit 48.1% vs base 49.3% (869 pairs)
+  patterns that DID qualify in the earlier 5 years: next 5 years hit 50.4% vs base 50.6% (335 pairs)
+##### a6_signals
+Each chart signal behind the 'lean' count: next 10 / 20 trading days, return minus that day's average stock (%)
+signal                          bullish n    10d    20d |  bearish n    10d    20d | spread 10d (t)
+Price vs 20-day avg                 68813   0.01   0.02 |      58961  -0.01  -0.02 |    nan ( nan)
+Price vs 50-day avg                 72058   0.04   0.05 |      55716  -0.05  -0.06 |    nan ( nan)
+Price vs 100-day avg                75373   0.05   0.08 |      52401  -0.07  -0.11 |    nan ( nan)
+Price vs 200-day avg                79796   0.07   0.12 |      47978  -0.11  -0.21 |    nan ( nan)
+50 vs 200 avg                       80103   0.07   0.14 |      47671  -0.12  -0.23 |    nan ( nan)
+EMA20 slope                         64998   0.01   0.02 |      51793  -0.04  -0.03 |    nan ( nan)
+ADX (>=20, who leads)               47530   0.06   0.11 |      34858   0.10   0.16 |    nan ( nan)
+Swing structure                     43425   0.02   0.06 |      35263  -0.03  -0.09 |    nan ( nan)
+RSI class                           46217   0.04   0.01 |      43064  -0.04   0.02 |    nan ( nan)
+RSI >= 70 (app: bearish)                0    n/a    n/a |       9585   0.09   0.39 |  -0.02 (-0.1)
+RSI <= 30 (app: bullish)             4588   0.48   0.49 |          0    n/a    n/a |    nan ( nan)
+MACD vs signal                      63750  -0.03  -0.04 |      64024   0.03   0.04 |    nan ( nan)
+ROC10                               68081  -0.02   0.01 |      59495   0.02  -0.01 |    nan ( nan)
+ROC20                               70329   0.03   0.02 |      57337  -0.04  -0.02 |    nan ( nan)
+Heavy volume bar                    10630  -0.11  -0.09 |       7893   0.15   0.26 |    nan ( nan)
+OBV 20                              78214   0.02   0.02 |      49560  -0.03  -0.03 |    nan ( nan)
+Candle patterns (qualified)         12357  -0.02   0.02 |       8249   0.08   0.12 |  -0.29 (-1.6)
+
+By lean bucket (bullish minus bearish signals):
+               n   ex10   ex20  raw10
+lb                                   
+(-20, -9]  21111  0.030  0.040  0.548
+(-9, -4]   21261 -0.162 -0.199  0.484
+(-4, 0]    13905  0.031  0.023  0.730
+(0, 4]     14290 -0.009 -0.044  0.811
+(4, 8]     18423 -0.057 -0.211  0.787
+(8, 11]    25168  0.123  0.263  0.843
+(11, 20]   13616  0.035  0.068  0.698
+
+Extension above the 20-day average (in ATRs) — the app only penalises beyond 2.5:
+                   n   ex10   ex20
+xb                                
+(-20.0, -2.0]   8919  0.230  0.167
+(-2.0, -1.0]   18259 -0.065 -0.081
+(-1.0, 0.0]    31783 -0.046 -0.045
+(0.0, 1.0]     32058  0.084  0.115
+(1.0, 2.0]     21912 -0.032 -0.104
+(2.0, 2.5]      6419 -0.199 -0.113
+(2.5, 3.5]      6156 -0.036 -0.063
+(3.5, 20.0]     2268  0.042  0.501
+
+Uptrend stocks only: last 5 days' move (pullback vs run-up):
+                n   ex10   ex20
+r5                             
+(-100, -6]   3527  0.421  0.556
+(-6, -3]     8022  0.107  0.018
+(-3, -1]    11542  0.102  0.185
+(-1, 1]     15560  0.118  0.096
+(1, 3]      13024  0.130  0.290
+(3, 6]      11232 -0.026  0.036
+(6, 100]     7971  0.104  0.433
+
+12-month momentum deciles (all eligible):
+          n   ex10   ex20
+mdec                     
+0.0   13055 -0.194 -0.349
+1.0   12804 -0.201 -0.434
+2.0   12609 -0.187 -0.230
+3.0   12704 -0.134 -0.310
+4.0   12781 -0.137 -0.374
+5.0   12612 -0.007 -0.023
+6.0   12596  0.174  0.280
+7.0   12717 -0.015  0.097
+8.0   12696  0.170  0.244
+9.0   13024  0.526  1.087
+##### a7_entry
+E. Room to the nearest resistance above the price (ATRs) vs what followed, universe-relative %:
+                                    n   ex10   ex20  raw10
+hb                                                        
+0.5-1                           26226 -0.030 -0.031  0.672
+1-2                             21876  0.009  0.057  0.717
+2-4                             10180  0.100  0.180  0.904
+<0.5 ATR                        59224 -0.039 -0.106  0.629
+>4                               2218  0.667  0.320  1.290
+no swing high above (at highs)   8050  0.057  0.407  0.777
+
+Same, uptrend stocks only:
+                                    n   ex10   ex20  raw10
+hb                                                        
+0.5-1                           14333  0.072  0.115  0.761
+1-2                             11016  0.189  0.329  0.935
+2-4                              3630  0.342  0.499  1.302
+<0.5 ATR                        33701  0.082  0.087  0.734
+>4                                252 -0.155  0.297  0.624
+no swing high above (at highs)   7946  0.063  0.407  0.786
+
+F. Entry method. Stop = signal close - 1.5 ATR, target = signal close + 3 ATR (2R for a buy at the close), 20-day limit.
+random 30,000 eligible stock-days          market: n= 29879 netR  0.059 win 41.6% | limit -0.5 ATR: filled 66.7%  netR per fill  0.070 win 30.4%  netR per signal  0.047
+  same, limit 1 ATR lower                  market: n= 29879 netR  0.059 win 41.6% | limit -1.0 ATR: filled 41.7%  netR per fill  0.108 win 16.1%  netR per signal  0.045
+12m momentum top 15, NIFTY above 50d       market: n=  7307 netR  0.152 win 45.0% | limit -0.5 ATR: filled 64.2%  netR per fill  0.170 win 31.9%  netR per signal  0.109
+  same, limit 1 ATR lower                  market: n=  7307 netR  0.152 win 45.0% | limit -1.0 ATR: filled 38.6%  netR per fill  0.099 win 17.1%  netR per signal  0.038
+  same, limit 0.25 ATR lower               market: n=  7307 netR  0.152 win 45.0% | limit -0.25 ATR: filled 79.6%  netR per fill  0.182 win 38.4%  netR per signal  0.145
+app code score top 15                      market: n= 11585 netR  0.037 win 41.3% | limit -0.5 ATR: filled 68.6%  netR per fill  0.056 win 30.6%  netR per signal  0.039
+##### a8_misc
+G. Is 12-month momentum also there inside each size group? (top fifth of the group vs the group's average, next 20 days, %)
+  n50      excess  0.33% per 20 days  t  1.5  (193 periods)
+  next50   excess  0.69% per 20 days  t  2.2  (193 periods)
+  rest200  excess  0.96% per 20 days  t  4.2  (193 periods)
+
+H. Year by year: 12-month momentum top 15 when NIFTY is above its 50-day average; stop 2 ATR, half at 2R then 3-ATR trail, 40-day limit
+half at 2R, rest trails 3 ATR
+yr      2011     2012     2013     2014     2015     2016     2017     2018     2019     2020     2021     2022     2023     2024     2025     2026
+n     225.00  510.000  465.000  585.000  330.000  435.000  660.000  465.000  510.000  495.000  540.000  420.000  465.000  540.000  450.000  225.000
+netR   -0.43    0.428    0.314    0.509   -0.013    0.374    0.214   -0.186   -0.038    0.721    0.365   -0.146    1.254    0.054    0.272   -0.153
+win    24.00   54.510   46.882   53.846   38.485   49.195   43.636   33.333   38.627   56.970   44.444   31.905   65.376   37.407   46.444   33.778
+app 5-step (30/25/20/15 +10% runner)
+yr       2011     2012     2013     2014     2015     2016     2017     2018     2019     2020     2021     2022     2023     2024     2025     2026
+n     225.000  510.000  465.000  585.000  330.000  435.000  660.000  465.000  510.000  495.000  540.000  420.000  465.000  540.000  450.000  225.000
+netR   -0.360    0.270    0.242    0.322    0.004    0.249    0.159   -0.159    0.002    0.517    0.246   -0.138    0.743   -0.032    0.187   -0.137
+win    39.556   61.373   59.570   61.880   53.939   59.770   55.000   48.172   51.961   64.242   55.741   43.095   72.043   46.296   59.556   46.667
+average stock-day, same exit:
+yr    2011   2012   2013  2014   2015  2016   2017   2018   2019   2020   2021   2022   2023   2024   2025   2026
+net -0.205  0.208 -0.013  0.58 -0.152  0.19  0.434 -0.166  0.028  0.557  0.338  0.062  0.634  0.011  0.049 -0.197
+
+I. Stop placement: fixed ATR multiple vs just under the last swing low (kept between 1 and 3 ATR). Exit: all out at 2R, 20-day limit
+  1.5 ATR                          netR  0.045  win 40.8%  stopped first 53.8%  avg stop distance  4.9% of price  -> net % of position  0.31
+  2.0 ATR                          netR  0.069  win 45.2%  stopped first 43.6%  avg stop distance  6.6% of price  -> net % of position  0.54
+  2.5 ATR                          netR  0.081  win 48.4%  stopped first 33.8%  avg stop distance  8.2% of price  -> net % of position  0.74
+  under last swing low (1-3 ATR)   netR  0.048  win 43.5%  stopped first 45.3%  avg stop distance  6.2% of price  -> net % of position  0.48
+
+J. Investment style: hold the 15 strongest 12-month-momentum stocks, re-pick every 20 trading days (equal weight), vs all stocks equal weight and NIFTY 50
+  (193 periods, 15.7 years; average turnover 26% of the names per period)
+  momentum top 15 (after 0.25% costs on names replaced): CAGR  32.9%  worst drawdown  -30.9%  worst 20 days  -18.0%
+  same, but in cash while NIFTY is below its 200-day avg: CAGR  23.8%  worst drawdown  -25.5%  worst 20 days  -15.7%
+  all stocks, equal weight (today's index members):       CAGR  18.0%  worst drawdown  -26.6%  worst 20 days  -15.2%
+  NIFTY 50 index (price only, no dividends):              CAGR   7.6%  worst drawdown  -25.1%  worst 20 days  -13.6%
+##### a9_tests
+stop 1.5 ATR, 20d: 'half at 2R, rest trails 3 ATR' minus app 5-step = +0.028 R per trade (t  2.2, 195 independent dates); incl. fixed charges at Rs 800 risk +0.065 (t  4.8)
+stop 1.5 ATR, 20d: 'all out at 2R' minus app 5-step = +0.021 R per trade (t  2.8, 195 independent dates); incl. fixed charges at Rs 800 risk +0.076 (t  8.5)
+stop 1.5 ATR, 20d: 'all out at 1R' minus app 5-step = -0.030 R per trade (t -2.5, 195 independent dates); incl. fixed charges at Rs 800 risk +0.025 (t  2.4)
+stop 1.5 ATR, 20d: 'app 5-step, BE only after TP2' minus app 5-step = +0.014 R per trade (t  2.1, 195 independent dates); incl. fixed charges at Rs 800 risk +0.009 (t  1.4)
+   NIFTY above its 50-day avg: +0.131 R (123 dates) vs below: +0.009 R (72 dates); difference t =  1.4
+stop 2.0 ATR, 20d: 'half at 2R, rest trails 3 ATR' minus app 5-step = +0.018 R per trade (t  2.4, 195 independent dates); incl. fixed charges at Rs 800 risk +0.050 (t  6.0)
+stop 2.0 ATR, 20d: 'all out at 2R' minus app 5-step = +0.018 R per trade (t  3.1, 195 independent dates); incl. fixed charges at Rs 800 risk +0.062 (t  9.1)
+stop 2.0 ATR, 20d: 'all out at 1R' minus app 5-step = -0.018 R per trade (t -1.8, 195 independent dates); incl. fixed charges at Rs 800 risk +0.027 (t  3.1)
+stop 2.0 ATR, 20d: 'app 5-step, BE only after TP2' minus app 5-step = +0.011 R per trade (t  2.9, 195 independent dates); incl. fixed charges at Rs 800 risk +0.010 (t  2.5)
+   NIFTY above its 50-day avg: +0.129 R (123 dates) vs below: +0.042 R (72 dates); difference t =  1.1
+stop 2.0 ATR, 40d: 'half at 2R, rest trails 3 ATR' minus app 5-step = +0.058 R per trade (t  2.9, 98 independent dates); incl. fixed charges at Rs 800 risk +0.098 (t  4.6)
+stop 2.0 ATR, 40d: 'all out at 2R' minus app 5-step = +0.040 R per trade (t  3.2, 98 independent dates); incl. fixed charges at Rs 800 risk +0.100 (t  6.9)
+stop 2.0 ATR, 40d: 'all out at 1R' minus app 5-step = -0.040 R per trade (t -2.1, 98 independent dates); incl. fixed charges at Rs 800 risk +0.020 (t  1.2)
+stop 2.0 ATR, 40d: 'app 5-step, BE only after TP2' minus app 5-step = +0.038 R per trade (t  3.0, 98 independent dates); incl. fixed charges at Rs 800 risk +0.030 (t  2.5)
+   NIFTY above its 50-day avg: +0.118 R (62 dates) vs below: +0.174 R (36 dates); difference t = -0.4
+##### a10_summary
+TODAY: stop 1.5 ATR, 5-step ladder, 10 trading days
+  app screen top 15                            n= 11619 net -0.006R win 50% avgW 0.90 avgL -0.92 sells 1.67 bars  7.1 | after fixed charges: Rs200 -0.51  Rs500 -0.21  Rs800 -0.13  Rs1500 -0.07  Rs3000 -0.04
+  12m strength top 15 (uptrend)                n= 11650 net +0.050R win 52% avgW 0.92 avgL -0.91 sells 1.70 bars  7.3 | after fixed charges: Rs200 -0.46  Rs500 -0.15  Rs800 -0.08  Rs1500 -0.02  Rs3000 +0.02
+  12m strength top 15 (uptrend, NIFTY>200d)    n=  8355 net +0.064R win 53% avgW 0.94 avgL -0.91 sells 1.73 bars  7.3 | after fixed charges: Rs200 -0.45  Rs500 -0.14  Rs800 -0.06  Rs1500 -0.00  Rs3000 +0.03
+  average stock                                n=127774 net +0.003R win 51% avgW 0.90 avgL -0.92 sells 1.66 bars  7.3 | after fixed charges: Rs200 -0.50  Rs500 -0.20  Rs800 -0.12  Rs1500 -0.06  Rs3000 -0.03
+stop 2 ATR, 5-step ladder, 40 days
+  app screen top 15                            n= 11619 net +0.080R win 54% avgW 1.02 avgL -1.03 sells 1.99 bars 17.7 | after fixed charges: Rs200 -0.50  Rs500 -0.15  Rs800 -0.07  Rs1500 +0.00  Rs3000 +0.04
+  12m strength top 15 (uptrend)                n= 11650 net +0.144R win 56% avgW 1.08 avgL -1.03 sells 2.06 bars 18.0 | after fixed charges: Rs200 -0.45  Rs500 -0.09  Rs800 -0.00  Rs1500 +0.06  Rs3000 +0.10
+  12m strength top 15 (uptrend, NIFTY>200d)    n=  8355 net +0.146R win 56% avgW 1.09 avgL -1.04 sells 2.08 bars 17.4 | after fixed charges: Rs200 -0.46  Rs500 -0.10  Rs800 -0.00  Rs1500 +0.07  Rs3000 +0.11
+  average stock                                n=127774 net +0.092R win 54% avgW 1.05 avgL -1.03 sells 2.00 bars 18.2 | after fixed charges: Rs200 -0.49  Rs500 -0.14  Rs800 -0.05  Rs1500 +0.01  Rs3000 +0.05
+stop 2 ATR, all out at 2R, 40 days
+  app screen top 15                            n= 11619 net +0.121R win 42% avgW 1.67 avgL -1.01 sells 1.00 bars 17.8 | after fixed charges: Rs200 -0.23  Rs500 -0.02  Rs800 +0.03  Rs1500 +0.07  Rs3000 +0.10
+  12m strength top 15 (uptrend)                n= 11650 net +0.193R win 44% avgW 1.71 avgL -1.01 sells 1.00 bars 17.7 | after fixed charges: Rs200 -0.16  Rs500 +0.05  Rs800 +0.10  Rs1500 +0.15  Rs3000 +0.17
+  12m strength top 15 (uptrend, NIFTY>200d)    n=  8355 net +0.202R win 44% avgW 1.75 avgL -1.02 sells 1.00 bars 17.1 | after fixed charges: Rs200 -0.15  Rs500 +0.06  Rs800 +0.11  Rs1500 +0.15  Rs3000 +0.18
+  average stock                                n=127774 net +0.133R win 43% avgW 1.68 avgL -1.01 sells 1.00 bars 17.9 | after fixed charges: Rs200 -0.22  Rs500 -0.01  Rs800 +0.04  Rs1500 +0.09  Rs3000 +0.11
+stop 2 ATR, half at 2R then trail, 40 days
+  app screen top 15                            n= 11619 net +0.136R win 42% avgW 1.70 avgL -1.01 sells 1.32 bars 21.6 | after fixed charges: Rs200 -0.29  Rs500 -0.04  Rs800 +0.03  Rs1500 +0.08  Rs3000 +0.11
+  12m strength top 15 (uptrend)                n= 11650 net +0.223R win 44% avgW 1.78 avgL -1.01 sells 1.35 bars 21.7 | after fixed charges: Rs200 -0.21  Rs500 +0.05  Rs800 +0.11  Rs1500 +0.16  Rs3000 +0.19
+  12m strength top 15 (uptrend, NIFTY>200d)    n=  8355 net +0.230R win 44% avgW 1.81 avgL -1.02 sells 1.36 bars 21.2 | after fixed charges: Rs200 -0.21  Rs500 +0.05  Rs800 +0.12  Rs1500 +0.17  Rs3000 +0.20
+  average stock                                n=127774 net +0.153R win 43% avgW 1.73 avgL -1.01 sells 1.33 bars 21.9 | after fixed charges: Rs200 -0.28  Rs500 -0.02  Rs800 +0.05  Rs1500 +0.10  Rs3000 +0.12
+##### t_engine
+Driftless random walk (no edge by construction): average R per exit rule, should be about 0
+  app 5-step (30/25/20/15 +10% runner)     n= 35340 avgR  0.0345  (standard error 0.0063)  win 50.7%
+  app 3-step (40/35 +25% runner)           n= 35340 avgR  0.0315  (standard error 0.0060)  win 50.8%
+  all out at 1R                            n= 35340 avgR  0.0178  (standard error 0.0054)  win 50.8%
+  all out at 1.5R                          n= 35340 avgR  0.0241  (standard error 0.0065)  win 41.7%
+  all out at 2R                            n= 35340 avgR  0.0332  (standard error 0.0073)  win 37.1%
+  all out at 3R                            n= 35340 avgR  0.0388  (standard error 0.0083)  win 34.1%
+  half at 2R, rest trails 3 ATR            n= 35340 avgR  0.0410  (standard error 0.0077)  win 37.1%
+  half at 1.5R (BE), rest at 3R            n= 35340 avgR  0.0309  (standard error 0.0069)  win 41.7%
+  no targets, 3 ATR trail                  n= 35340 avgR  0.0481  (standard error 0.0085)  win 33.6%
+  app 5-step, BE only after TP2            n= 35340 avgR  0.0332  (standard error 0.0067)  win 38.6%
+  all out at 2R, BE once +1R               n= 35340 avgR  0.0340  (standard error 0.0067)  win 28.1%
+TP1 then breakeven: [0.3] [2] [2] expected 0.30, 2 orders
+gap through stop: [-1.5] expected -1.5
+same bar stop+target: [-1.] expected -1.0
+time exit: [0.4] expected 0.4
+gap above all targets: [4.55] expected 4.55
