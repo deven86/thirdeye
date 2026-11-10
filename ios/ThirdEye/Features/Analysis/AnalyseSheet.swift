@@ -45,11 +45,51 @@ struct AnalyseSheet: View {
         .onChange(of: profile) { _, p in skip = settings.skippedStages(for: p) }
     }
 
+    private func resumeSection(_ partial: AnalysisRun) -> some View {
+        let done = partial.stages.filter { $0.status == .done }.count
+        let kept = AnalysisEngine.carriedStages(partial).keys
+        let rest = AnalysisEngine.estimate(settings: settings, skip: Set(kept).union(partial.stages.filter { $0.status == .skipped }.map(\.stage)))
+        return Section {
+            Button {
+                profile = partial.profile
+                let skipped = Set(partial.stages.filter { $0.status == .skipped }.map(\.stage))
+                engine.start(instrument: instrument, profile: partial.profile, skip: skipped,
+                             context: .init(market: market, settings: settings, store: store), resume: partial)
+            } label: {
+                Label("Resume — run only the missing stages", systemImage: "play.circle.fill")
+                    .font(.body.weight(.semibold))
+            }
+            .disabled(!AnalysisEngine.blockers(settings: settings).isEmpty)
+            Button("Discard it", role: .destructive) { store.discardInterrupted(partial) }
+                .font(.callout)
+        } header: {
+            Text("Interrupted analysis · \(partial.profile.title) · \(partial.startedAt.formatted(date: .omitted, time: .shortened))")
+        } footer: {
+            Text("\(done) stage\(done == 1 ? "" : "s") had finished ($\(String(format: "%.2f", partial.totalCostUSD)) already spent) when the analysis stopped — usually because the app was closed or left in the background. Resuming keeps them, fetches fresh prices and runs the rest, about $\(String(format: "%.2f", rest)) more.")
+        }
+    }
+
     private var setup: some View {
         let blockers = AnalysisEngine.blockers(settings: settings)
         let estimate = AnalysisEngine.estimate(settings: settings, skip: skip)
         let activeWeight = profile.weights.enumerated().filter { !skip.contains($0.offset + 1) }.reduce(0.0) { $0 + $1.element }
         return Form { Group {
+            if let partial = store.resumable(for: instrument) {
+                resumeSection(partial)
+            }
+            if let last = store.latest(for: instrument), Date().timeIntervalSince(last.startedAt) < 24 * 3600 {
+                Section {
+                    NavigationLink {
+                        AnalysisReportView(run: last).navigationTitle(last.instrument.symbol)
+                    } label: {
+                        AnalysisRow(run: last)
+                    }
+                } header: {
+                    Text("Already analysed \(last.startedAt.formatted(date: .omitted, time: .shortened))")
+                } footer: {
+                    Text("Open it for the plan, the targets and what to do — free. Run a new analysis only if something has changed.")
+                }
+            }
             if !blockers.isEmpty {
                 Section {
                     ForEach(blockers, id: \.self) { Label($0, systemImage: "exclamationmark.triangle").foregroundStyle(palette.warning) }

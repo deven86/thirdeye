@@ -8,6 +8,7 @@ struct InvestmentListView: View {
     @Environment(InvestmentStore.self) private var store
     @Environment(UpstoxSync.self) private var upstoxSync
     @Environment(TradeStore.self) private var trades
+    @Environment(AnalysisStore.self) private var analyses
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @State private var confirmCheck: InvestmentEntry?
@@ -233,12 +234,31 @@ struct InvestmentListView: View {
                 }
             }
             fundamentals(e)
-            Button {
-                analyse = e.instrument
-            } label: {
-                Label("Full analysis (Long-term)", systemImage: "sparkles").font(.caption.weight(.semibold))
+            if let last = analyses.latest(for: e.instrument), Date().timeIntervalSince(last.startedAt) < 30 * 86_400 {
+                // The analysis you already paid for: open it instead of running a new one.
+                NavigationLink {
+                    AnalysisReportView(run: last).navigationTitle(last.instrument.symbol)
+                } label: {
+                    let v = Verdict(rawValue: last.verdict ?? "") ?? .noTrade
+                    Label("Analysis \(last.startedAt.formatted(date: .abbreviated, time: .omitted)): \(v.title) · \(last.composite ?? 0)\(last.grade.map { " · \($0)" } ?? "") — open",
+                          systemImage: "doc.text.magnifyingglass")
+                        .font(.caption.weight(.semibold))
+                }
             }
-            .buttonStyle(.borderless)
+            if analyses.resumable(for: e.instrument) != nil {
+                Button { analyse = e.instrument } label: {
+                    Label("Resume the unfinished analysis", systemImage: "play.circle").font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+            } else {
+                Button {
+                    analyse = e.instrument
+                } label: {
+                    Label(analyses.latest(for: e.instrument) == nil ? "Full analysis (Long-term)" : "New full analysis", systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderless)
+            }
         }
     }
 

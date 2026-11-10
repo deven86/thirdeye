@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 
 /// Runs one 10-stage analysis: fetch data → compute feature packs → stages 1–9 (≤ 2 at a time)
@@ -70,15 +71,30 @@ final class AnalysisEngine {
 
     nonisolated static func cleanSkip(_ skip: Set<Int>) -> Set<Int> { skip.intersection(skippableStageIDs) }
 
-    func start(instrument: Instrument, profile: HoldingProfile, skip: Set<Int> = [], context: Context) {
+    /// `resume`: an analysis that was interrupted (the app was closed or iOS stopped it). Its finished stages are
+    /// kept — they were already paid for — and only the missing ones run, with fresh prices.
+    func start(instrument: Instrument, profile: HoldingProfile, skip: Set<Int> = [], context: Context, resume: AnalysisRun? = nil) {
         guard !isRunning else { return }
         let skip = Self.cleanSkip(skip)
         stageStatus = Dictionary(uniqueKeysWithValues: StageSpec.all.map { ($0.id, skip.contains($0.id) ? .skipped : .pending) })
         runningCost = 0
-        run = AnalysisRun(id: UUID(), instrument: instrument, profile: profile, startedAt: Date(), finishedAt: nil,
-                          lastPrice: nil, stages: [], composite: nil, verdict: nil, vetoes: [], plan: nil,
+        run = AnalysisRun(id: resume?.id ?? UUID(), instrument: instrument, profile: profile, startedAt: resume?.startedAt ?? Date(),
+                          finishedAt: nil, lastPrice: nil, stages: [], composite: nil, verdict: nil, vetoes: [], plan: nil,
                           verifierNotes: [], totalCostUSD: 0, promptVersion: StageSpec.promptVersion, featurePackHash: "")
-        task = Task { await execute(instrument: instrument, profile: profile, skip: skip, context: context) }
+        let carried = resume.map { Self.carriedStages($0) } ?? [:]
+        // A few extra minutes from iOS if you switch apps while it runs (the rest is kept by the checkpoints).
+        let background = UIApplication.shared.beginBackgroundTask(withName: "analysis")
+        task = Task {
+            await execute(instrument: instrument, profile: profile, skip: skip, context: context, carried: carried)
+            UIApplication.shared.endBackgroundTask(background)
+        }
+    }
+
+    /// The finished stages 1–9 of an interrupted run (stage 10 always runs again: it needs today's price).
+    nonisolated static func carriedStages(_ run: AnalysisRun) -> [Int: StageResult] {
+        var out: [Int: StageResult] = [:]
+        for s in run.stages where s.stage <= 9 && s.status == .done { out[s.stage] = s }
+        return out
     }
 
     /// Runs to completion and returns the saved run (used by Hot trades). Honours task cancellation.
@@ -101,7 +117,8 @@ final class AnalysisEngine {
 
     // MARK: - Pipeline
 
-    private func execute(instrument: Instrument, profile: HoldingProfile, skip: Set<Int>, context: Context) async {
+    private func execute(instrument: Instrument, profile: HoldingProfile, skip: Set<Int>, context: Context,
+                         carried: [Int: StageResult] = [:]) async {
         // Pro mode: every flag is false when it is off, and then nothing below differs from the classic run.
         let pro = context.settings.pro
         let proPlan = pro.plan && ProPlan.applies(to: profile)
@@ -158,7 +175,12 @@ final class AnalysisEngine {
                                          runs: context.store.runs, now: Date(),
                                          windows: pro.reuse ? ProStages.reuseHours : [:],
                                          promptVersion: promptVersion).filter { !skip.contains($0.key) }
+            .merging(carried.filter { !skip.contains($0.key) }) { _, kept in kept }
         for s in reused.values { stageStatus[s.stage] = .done }
+        // Stages kept from an interrupted run were paid for in that run, so they count in this one's cost.
+        runningCost += carried.values.reduce(0) { $0 + $1.costUSD }
+        run?.stages = reused.values.sorted { $0.stage < $1.stage }
+        if !carried.isEmpty, let run { context.store.checkpoint(run) }
         // Build every job on the main actor first; child tasks receive only Sendable values.
         let jobs: [(spec: StageSpec, prompt: String, ref: ModelRef?, runs: Int)] = specs.filter { reused[$0.id] == nil }.map { spec in
             (spec,
@@ -185,6 +207,9 @@ final class AnalysisEngine {
                 stageStatus[result.stage] = result.status
                 runningCost += result.costUSD
                 run?.stages = (results + reused.values).sorted { $0.stage < $1.stage }
+                run?.totalCostUSD = runningCost
+                // Saved after every stage, so closing the app never throws paid stages away.
+                if let run { context.store.checkpoint(run) }
                 // Stop early when the first two stages hit the same request/key error — the rest would too.
                 if fresh.count == 2, fresh.allSatisfy({ $0.status == .unavailable }),
                    let reason = fresh.first?.summary, reason == fresh.last?.summary,
@@ -508,6 +533,12 @@ final class AnalysisEngine {
 @Observable
 final class AnalysisStore {
     private(set) var runs: [AnalysisRun] = []
+    /// Analyses that stopped before the end (the app was closed, iOS stopped it, or you pressed Stop), with the
+    /// stages that had finished. Newest first.
+    private(set) var interrupted: [AnalysisRun] = []
+
+    /// How long an interrupted analysis can be resumed (its chart stages describe that day's prices).
+    static let resumeHours = 24.0
 
     private static var dir: URL {
         let d = URL.applicationSupportDirectory.appending(path: "analyses", directoryHint: .isDirectory)
@@ -515,7 +546,40 @@ final class AnalysisStore {
         return d
     }
 
+    private static var partialDir: URL {
+        let d = URL.applicationSupportDirectory.appending(path: "analyses-partial", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
     init() { load() }
+
+    /// The newest analysis of this product that can still be resumed.
+    func resumable(for instrument: Instrument, now: Date = Date()) -> AnalysisRun? {
+        interrupted.first {
+            $0.instrument.id == instrument.id && now.timeIntervalSince($0.startedAt) < Self.resumeHours * 3600
+                && $0.stages.contains { $0.status == .done }
+        }
+    }
+
+    /// The newest finished analysis of this product.
+    func latest(for instrument: Instrument) -> AnalysisRun? { runs.first { $0.instrument.id == instrument.id } }
+
+    /// Keeps an unfinished analysis on disk after each stage.
+    func checkpoint(_ run: AnalysisRun) {
+        interrupted.removeAll { $0.id == run.id }
+        interrupted.insert(run, at: 0)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(run) {
+            try? data.write(to: Self.partialDir.appending(path: "\(run.id.uuidString).json"), options: [.atomic, .completeFileProtection])
+        }
+    }
+
+    func discardInterrupted(_ run: AnalysisRun) {
+        interrupted.removeAll { $0.id == run.id }
+        try? FileManager.default.removeItem(at: Self.partialDir.appending(path: "\(run.id.uuidString).json"))
+    }
 
     func runs(for instrument: Instrument) -> [AnalysisRun] {
         runs.filter { $0.instrument.id == instrument.id }
@@ -527,6 +591,7 @@ final class AnalysisStore {
     }
 
     func save(_ run: AnalysisRun) {
+        discardInterrupted(run)
         runs.removeAll { $0.id == run.id }
         runs.insert(run, at: 0)
         let encoder = JSONEncoder()
@@ -547,5 +612,16 @@ final class AnalysisStore {
         let files = (try? FileManager.default.contentsOfDirectory(at: Self.dir, includingPropertiesForKeys: nil)) ?? []
         runs = files.compactMap { try? decoder.decode(AnalysisRun.self, from: Data(contentsOf: $0)) }
             .sorted { $0.startedAt > $1.startedAt }
+        let partials = (try? FileManager.default.contentsOfDirectory(at: Self.partialDir, includingPropertiesForKeys: nil)) ?? []
+        let finished = Set(runs.map(\.id))
+        for url in partials {
+            guard let r = try? decoder.decode(AnalysisRun.self, from: Data(contentsOf: url)),
+                  !finished.contains(r.id), Date().timeIntervalSince(r.startedAt) < 7 * 86_400 else {
+                try? FileManager.default.removeItem(at: url)
+                continue
+            }
+            interrupted.append(r)
+        }
+        interrupted.sort { $0.startedAt > $1.startedAt }
     }
 }

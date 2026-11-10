@@ -5,8 +5,12 @@ struct AnalysisReportView: View {
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @Environment(AppSettings.self) private var settings
+    @Environment(TradeStore.self) private var trades
     let run: AnalysisRun
     @State private var showNewTrade = false
+
+    /// The trade you saved from this analysis, if any.
+    private var followed: Trade? { trades.trades.first { $0.analysisID == run.id } }
 
     private var verdict: Verdict { Verdict(rawValue: run.verdict ?? "") ?? .noTrade }
     private var isV2: Bool { (run.scoringVersion ?? 1) >= 2 }
@@ -15,10 +19,40 @@ struct AnalysisReportView: View {
              : Scoring.compositeV1(run.stages, profile: run.profile).breakdown
     }
 
+    /// Right under the score: follow the trade in one tap, or see that you already do.
+    @ViewBuilder
+    private var followCard: some View {
+        if let t = followed {
+            NavigationLink {
+                TradeDetailView(tradeID: t.id, prices: PriceBook())
+            } label: {
+                HStack {
+                    Label("You follow this trade — \(t.status.rawValue.capitalized)", systemImage: "checkmark.circle.fill")
+                        .font(.callout.weight(.semibold)).foregroundStyle(palette.up)
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(palette.textSecondary)
+                }
+            }
+            .buttonStyle(.plain)
+            .dataCard()
+        } else if run.plan != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                AdaptiveButton(title: "Follow this trade", systemImage: "bookmark", kind: verdict == .noTrade ? .secondary : .primary) {
+                    showNewTrade = true
+                }
+                Text(verdict == .noTrade
+                     ? "The verdict is No trade — you can still save the plan to watch it."
+                     : "Saves the entry, stop and targets to Trades. The app and the PC monitor then watch it and alert you at the entry, the stop and each target.")
+                    .font(.caption).foregroundStyle(palette.textSecondary)
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 scoreCard
+                followCard
                 if settings.extraSearchEnabled {
                     ExtraSearchCard(run: run)
                 }
@@ -53,9 +87,12 @@ struct AnalysisReportView: View {
                     }
                     .dataCard(padding: 10)
                     if let base = run.baseRate { BaseRateCard(base: base, symbol: run.instrument.symbol) }
-                    AdaptiveButton(title: "Save as upcoming trade", systemImage: "bookmark", kind: verdict == .noTrade ? .secondary : .primary) {
-                        showNewTrade = true
+                    if followed == nil {
+                        AdaptiveButton(title: "Follow this trade", systemImage: "bookmark", kind: verdict == .noTrade ? .secondary : .primary) {
+                            showNewTrade = true
+                        }
                     }
+                    Color.clear.frame(height: 0)
                     .sheet(isPresented: $showNewTrade) { NewTradeSheet(run: run, plan: plan) }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {

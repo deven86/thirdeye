@@ -8,6 +8,7 @@ struct HomeView: View {
     @Environment(AnalysisStore.self) private var analyses
     @Environment(TradeStore.self) private var trades
     @State private var prices = PriceBook()
+    @State private var resume: Instrument?
     @Environment(HotScanStore.self) private var hotScans
     @Environment(MonitorStore.self) private var monitor
     @Environment(OutcomeStore.self) private var outcomes
@@ -119,6 +120,30 @@ struct HomeView: View {
                     }
                 }
 
+                let unfinished = analyses.interrupted.filter { Date().timeIntervalSince($0.startedAt) < AnalysisStore.resumeHours * 3600 }
+                if !unfinished.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Unfinished analyses", systemImage: "pause.circle").font(.headline).foregroundStyle(palette.warning)
+                        ForEach(unfinished) { r in
+                            Button { resume = r.instrument } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("\(r.instrument.symbol) · \(r.profile.title)").font(.callout.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                                        Text("\(r.stages.filter { $0.status == .done }.count) stages done · $\(String(format: "%.2f", r.totalCostUSD)) spent · \(r.startedAt.formatted(date: .omitted, time: .shortened))")
+                                            .font(.caption).foregroundStyle(palette.textSecondary)
+                                    }
+                                    Spacer()
+                                    Text("Resume").font(.callout.weight(.semibold)).foregroundStyle(palette.accent)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Text("Stopped when the app was closed or left in the background. Resuming keeps the finished stages and runs only the rest.")
+                            .font(.caption).foregroundStyle(palette.textSecondary)
+                    }
+                    .dataCard()
+                }
+
                 if !analyses.runs.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Recent analyses").font(.headline).foregroundStyle(palette.textPrimary)
@@ -185,6 +210,7 @@ struct HomeView: View {
         .skinScreen()
         .background(palette.background)
         .navigationTitle("Home")
+        .sheet(item: $resume) { AnalyseSheet(instrument: $0) }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 NavigationLink { NotificationHistoryView() } label: { Image(systemName: "bell") }
