@@ -247,11 +247,15 @@ struct ProPlanTests {
         let one = try #require(PlanReplay.simulate(c, entry: 0, side: 1, risk: 5, horizon: 4, costPct: 0,
                                                    ladder: rules.ladder, stopAfter: rules.stopAfter))
         #expect(abs(one.r - 2) < 1e-9 && one.bars == 2 && one.targetsHit == 1 && !one.stoppedBeforeTP1)
-        // Half out at 2R, the rest stops at breakeven on bar 3 (low 99 < 100).
+        // Half out at 2R. Without a trail the rest stops at breakeven on bar 3 (low 99 < 100).
         let half = ProPlan.replay(.halfTrail)
+        let flat = try #require(PlanReplay.simulate(c, entry: 0, side: 1, risk: 5, horizon: 4, costPct: 0,
+                                                    ladder: half.ladder, stopAfter: half.stopAfter))
+        #expect(abs(flat.r - 1) < 1e-9, "0.5 × 2R + 0.5 × 0")
+        // With a trail 1.5R (7.5) under the high of 111, the rest is stopped at 103.5 = +0.7R.
         let two = try #require(PlanReplay.simulate(c, entry: 0, side: 1, risk: 5, horizon: 4, costPct: 0,
                                                    ladder: half.ladder, stopAfter: half.stopAfter, trailR: 1.5))
-        #expect(abs(two.r - 1) < 1e-9, "0.5 × 2R + 0.5 × 0")
+        #expect(abs(two.r - 1.35) < 1e-9, "0.5 × 2R + 0.5 × 0.7R")
         // The classic call and the classic rules spelled out are the same thing.
         let series = PlanReplayTests.lcgSeries(120)
         let a = PlanReplay.simulate(series, entry: 30, side: 1, risk: 3, horizon: 20, costPct: 0.25)
