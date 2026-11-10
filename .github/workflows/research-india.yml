@@ -1,0 +1,88 @@
+name: Research data (India)
+
+# Linux-only, research branch only. Downloads public daily candles (split/dividend-adjusted) for the NIFTY 200
+# scan list so the code screen, stop distances and take-profit ladders can be checked on real history.
+# Nothing here touches the app. Result is published to the research-data-india branch.
+on:
+  push:
+    branches: [research/india-backtest]
+    paths: ['.github/workflows/research-india.yml', 'research/india_symbols.csv']
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download daily candles
+        run: |
+          pip install -q yfinance pandas
+          python3 - <<'PY'
+          import csv, os, time, sys
+          import pandas as pd
+          import yfinance as yf
+
+          os.makedirs("out/daily", exist_ok=True)
+          rows = list(csv.DictReader(open("research/india_symbols.csv")))
+          alias = {"ETERNAL": ["ZOMATO"], "TMPV": ["TATAMOTORS"], "LTM": ["LTIM"], "LODHA": ["MACROTECH"],
+                   "GMRAIRPORT": ["GMRINFRA"], "LTF": ["L&TFH"]}
+          extra = {"NIFTY50": "^NSEI", "INDIAVIX": "^INDIAVIX", "NIFTY500": "^CRSLDX", "NIFTYMID150": "NIFTYMIDCAP150.NS"}
+
+          def fetch(ticker):
+              for attempt in range(4):
+                  try:
+                      df = yf.download(ticker, start="2010-01-01", auto_adjust=True, progress=False, threads=False)
+                      if df is not None and len(df) > 0:
+                          if isinstance(df.columns, pd.MultiIndex):
+                              df.columns = [c[0] for c in df.columns]
+                          df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]].dropna(subset=["close"])
+                          return df
+                  except Exception as e:
+                      print("  retry", ticker, type(e).__name__, str(e)[:120]); sys.stdout.flush()
+                  time.sleep(3 + 4 * attempt)
+              return None
+
+          report = []
+          def save(name, tickers):
+              best = None
+              for t in tickers:
+                  df = fetch(t)
+                  if df is not None and (best is None or len(df) > len(best[1])):
+                      best = (t, df)
+                  if best is not None and len(best[1]) >= 300: break
+                  time.sleep(0.4)
+              if best is None:
+                  report.append((name, "-", 0, "-", "-")); print(f"{name:14s} MISSING"); return
+              t, df = best
+              df.index = pd.to_datetime(df.index).strftime("%Y-%m-%d")
+              df.to_csv(f"out/daily/{name}.csv", index_label="date", float_format="%.4f")
+              report.append((name, t, len(df), df.index[0], df.index[-1]))
+              print(f"{name:14s} {t:18s} bars {len(df):5d}  {df.index[0]} → {df.index[-1]}"); sys.stdout.flush()
+
+          for r in rows:
+              s = r["symbol"]
+              save(s, [s + ".NS"] + [a + ".NS" for a in alias.get(s, [])])
+              time.sleep(0.25)
+          for name, t in extra.items():
+              save(name, [t])
+          with open("out/report.csv", "w") as f:
+              f.write("symbol,ticker,bars,first,last\n")
+              for x in report: f.write(",".join(map(str, x)) + "\n")
+          ok = sum(1 for x in report if x[2] >= 300)
+          print(f"\n{ok} of {len(report)} with 300+ bars")
+          if ok < 100: sys.exit("too few symbols downloaded")
+          PY
+          cp research/india_symbols.csv out/
+      - name: Publish to the research-data-india branch
+        run: |
+          tar -czf india-daily.tgz -C out .
+          ls -la india-daily.tgz
+          git init -q pub && cd pub
+          git config user.name "github-actions" && git config user.email "actions@github.com"
+          git checkout -q --orphan research-data-india
+          cp ../india-daily.tgz . && git add india-daily.tgz
+          git commit -qm "India daily candles $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" research-data-india
