@@ -11,7 +11,7 @@ nonisolated enum PortfolioMath {
         var cost: Double              // open qty × avg entry
         var value: Double?            // open qty × price (exposure, also for shorts)
         var unrealized: Double?
-        var openRisk: Double          // loss if the current stop is hit (0 once the stop protects the entry)
+        var openRisk: Double          // loss if the current stop is hit (0 once the stop protects the entry; 0 for investments)
     }
 
     nonisolated struct CurrencySummary: Equatable {
@@ -24,6 +24,11 @@ nonisolated enum PortfolioMath {
         var realizedThisMonth: Double
         var openRisk: Double
         var capital: Double?
+        /// Charges already paid on buys of positions still open — part of "realised", shown so it isn't
+        /// mistaken for a losing trade.
+        var openCharges: Double = 0
+        /// Value of investments (no stop by design), left out of `openRisk`.
+        var investmentValue: Double = 0
 
         var openRiskPercentOfCapital: Double? {
             guard let capital, capital > 0 else { return nil }
@@ -35,7 +40,8 @@ nonisolated enum PortfolioMath {
         guard t.status == .open else { return nil }
         let s = TradeMath.summary(t, lastPrice: price)
         guard s.openQuantity > 0, let avg = s.averageEntry else { return nil }
-        let perUnitRisk = t.isLong ? avg - t.stopLoss : t.stopLoss - avg
+        // An investment has no stop: its risk is the monthly rule, not a stop level (it would count the whole value).
+        let perUnitRisk = t.isInvestment ? 0 : (t.isLong ? avg - t.stopLoss : t.stopLoss - avg)
         let size = t.instrument.contractSize
         return Holding(trade: t, openQuantity: s.openQuantity, averageEntry: avg, price: price,
                        cost: s.openQuantity * avg * size, value: price.map { s.openQuantity * $0 * size },
@@ -75,7 +81,9 @@ nonisolated enum PortfolioMath {
                 realizedAllTime: events.reduce(0) { $0 + $1.amount },
                 realizedThisMonth: events.filter { $0.date >= monthStart }.reduce(0) { $0 + $1.amount },
                 openRisk: holdings.reduce(0) { $0 + $1.openRisk },
-                capital: capital[currency]))
+                capital: capital[currency],
+                openCharges: group.filter { $0.status == .open }.flatMap(\.fills).reduce(0) { $0 + $1.fees },
+                investmentValue: holdings.filter { $0.trade.isInvestment }.reduce(0) { $0 + ($1.value ?? $1.cost) }))
         }
         return out
     }

@@ -93,11 +93,16 @@ struct PortfolioView: View {
             }
             HStack(alignment: .top) {
                 metric("Realised all time", money(s.realizedAllTime, s.currency, signed: true),
+                       sub: s.openCharges > 0.5 ? "incl. −\(money(s.openCharges, s.currency)) charges on buys still open" : nil,
                        color: s.realizedAllTime >= 0 ? palette.up : palette.down)
                 metric("If every stop is hit", s.openRisk > 0 ? "−" + money(s.openRisk, s.currency) : "No open risk",
-                       sub: s.openRiskPercentOfCapital.map { String(format: "%.1f%% of capital", $0) },
+                       sub: [s.openRiskPercentOfCapital.map { String(format: "%.1f%% of capital", $0) },
+                             s.investmentValue > 0 ? "investments (\(money(s.investmentValue, s.currency))) have no stop" : nil]
+                           .compactMap { $0 }.joined(separator: " · ").nilIfEmpty,
                        color: (s.openRiskPercentOfCapital ?? 0) > 6 ? palette.warning : palette.textPrimary)
             }
+            Text("Realised = closed results minus every charge paid so far, including the charges on buys you still hold. Paper trades are counted only under Paper.")
+                .font(.caption2).foregroundStyle(palette.textSecondary)
             if let pct = s.openRiskPercentOfCapital, pct > 6 {
                 Label("More than 6% of your capital is at risk across open trades. Consider tightening stops or taking fewer trades.",
                       systemImage: "exclamationmark.triangle")
@@ -200,4 +205,8 @@ struct PortfolioView: View {
             .dataCard()
         }
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

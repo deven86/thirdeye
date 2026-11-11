@@ -31,4 +31,15 @@ struct ResumeTests {
         #expect(MonitorWatchTrade.from(t) == nil, "the PC watches no stop or target for an investment")
         #expect(TradeMath.signal(t, lastPrice: 1) == .none, "no stop-hit signal for an investment")
     }
+
+    @Test func investmentsAddNoStopRiskAndBuyChargesAreShownApart() {
+        let p = BrokerPosition(instrumentKey: "BSE_EQ|INE343H01029", symbol: "SOLARINDS", exchange: "BSE", quantity: 5, averagePrice: 19_024,
+                               lastPrice: 19_100, pnl: nil, product: "D", source: "position")
+        var t = UpstoxReconciler.investment(for: p, instrument: UpstoxReconciler.fallbackInstrument(p))
+        t.fills[0].fees = 130
+        let s = PortfolioMath.summaries([t], mode: .real, prices: { _ in 19_100 }, capital: ["INR": 500_000])
+        #expect(s.first?.openRisk == 0, "no stop is not the same as losing everything")
+        #expect(s.first?.openCharges == 130 && s.first?.realizedAllTime == -130)
+        #expect(abs((s.first?.investmentValue ?? 0) - 95_500) < 1e-6)
+    }
 }
