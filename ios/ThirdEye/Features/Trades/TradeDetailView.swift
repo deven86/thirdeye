@@ -9,6 +9,7 @@ struct TradeDetailView: View {
     @Environment(LiveActivityManager.self) private var live
     @Environment(MonitorStore.self) private var monitor
     @Environment(FollowUps.self) private var followUps
+    @Environment(InvestmentStore.self) private var investments
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -105,6 +106,7 @@ struct TradeDetailView: View {
 
             if t.isInvestment {
                 Section {
+                    investmentVerdict(t)
                     Label("No stop-loss and no targets: the monthly investment list decides. Keep it while the list says HOLD (among the strongest 20 and in an uptrend); sell it when it says SELL.", systemImage: "calendar")
                         .font(.callout)
                     NavigationLink { InvestmentListView() } label: { Label("Open the investment list", systemImage: "list.star") }
@@ -310,6 +312,33 @@ extension TradeDetailView {
         guard let c = Charges.plan(t.instrument, entry: s.averageEntry ?? t.plannedEntryMid, stop: t.initialStop, target: target,
                                    quantity: quantity, sells: sells) else { return nil }
         return (c, sells)
+    }
+
+    /// The monthly rule's answer for this holding, from the latest investment list.
+    @ViewBuilder
+    private func investmentVerdict(_ t: Trade) -> some View {
+        if let list = investments.latest, list.ranks != nil {
+            let key = UpstoxReconciler.productKey(t.instrument.id)
+            let advice = InvestmentBuilder.advice(list, held: [key: t.instrument.symbol], swing: []).holdings.first?.advice
+                ?? InvestmentBuilder.advice(list, held: [key: t.instrument.symbol], swing: []).entries[list.entries.first {
+                    UpstoxReconciler.productKey($0.instrument.id) == key }?.instrument.id ?? ""]
+            if let advice {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        switch advice.action {
+                        case .hold: Chip(text: "HOLD", color: palette.accent)
+                        case .sell: Chip(text: "SELL", color: palette.down)
+                        default: Chip(text: "NOT ON LIST", color: palette.neutral)
+                        }
+                        Text("List of \(list.at.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(palette.textSecondary)
+                    }
+                    Text(advice.reason).font(.callout)
+                }
+            }
+        } else {
+            Label("No label yet: open the investment list and tap “Rebuild this month's list” once.", systemImage: "arrow.clockwise")
+                .font(.callout).foregroundStyle(palette.warning)
+        }
     }
 
     private func run(_ t: Trade) -> AnalysisRun? {
