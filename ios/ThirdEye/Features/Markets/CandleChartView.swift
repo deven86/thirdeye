@@ -16,6 +16,10 @@ struct CandleChartView: UIViewRepresentable {
     var levels: [ChartLevel] = []
     /// Trade events (entries, exits) drawn as arrows on the bar they happened in.
     var markers: [ChartMarker] = []
+    /// Full-screen mode: dragging up and down moves the price scale as well.
+    var interactive = false
+    /// A button press from outside (zoom, fit…). A new `id` sends it once.
+    var command: ChartCommand? = nil
     var onCrosshair: (Candle?) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -45,6 +49,8 @@ struct CandleChartView: UIViewRepresentable {
         c.locale = locale
         c.levels = levels
         c.markers = markers
+        c.interactive = interactive
+        c.command = command
         c.flush()
     }
 
@@ -61,7 +67,11 @@ struct CandleChartView: UIViewRepresentable {
         var locale = "en-US"
         var levels: [ChartLevel] = []
         var markers: [ChartMarker] = []
+        var interactive = false
+        var command: ChartCommand?
         var onCrosshair: (Candle?) -> Void = { _ in }
+        private var sentInteractive: Bool?
+        private var sentCommand: UUID?
         private var sentTheme: ChartTheme?
         private var sentLocale: String?
         private var sentPayloadID: Int?
@@ -81,6 +91,7 @@ struct CandleChartView: UIViewRepresentable {
                 sentFitToken = nil
                 sentLevels = nil
                 sentMarkers = nil
+                sentInteractive = nil
                 flush()
             case "crosshair":
                 guard let bar = body["bar"] as? [String: Any],
@@ -99,6 +110,10 @@ struct CandleChartView: UIViewRepresentable {
 
         func flush() {
             guard ready, let web = webView else { return }
+            if interactive != sentInteractive {
+                sentInteractive = interactive
+                web.evaluateJavaScript("thirdEye.setInteractive(\(interactive))")
+            }
             // Theme and locale rebuild the chart in JS, so data and levels must follow.
             if locale != sentLocale {
                 sentLocale = locale
@@ -137,6 +152,10 @@ struct CandleChartView: UIViewRepresentable {
                 }
                 web.evaluateJavaScript("thirdEye.setMarkers(\(Self.json(rows)))")
             }
+            if let command, command.id != sentCommand, payload != nil {
+                sentCommand = command.id
+                web.evaluateJavaScript(command.action.script)
+            }
         }
 
         static func json(_ rows: [[String: Any]]) -> String {
@@ -155,8 +174,27 @@ private final class WeakMessageProxy: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// A one-off instruction to the chart (from the zoom buttons).
+struct ChartCommand: Equatable {
+    enum Action: Equatable {
+        case zoomIn, zoomOut, fit, latest, autoPrice
+
+        var script: String {
+            switch self {
+            case .zoomIn: "thirdEye.zoom(0.6)"
+            case .zoomOut: "thirdEye.zoom(1.6)"
+            case .fit: "thirdEye.fit()"
+            case .latest: "thirdEye.latest()"
+            case .autoPrice: "thirdEye.autoPrice()"
+            }
+        }
+    }
+    var id = UUID()
+    var action: Action
+}
+
 struct ChartLevel: Equatable {
-    enum Kind: String { case support, resistance, entry, stop, target, muted }
+    enum Kind: String { case support, resistance, entry, stop, target, muted, trail }
     var price: Double
     var title: String
     var kind: Kind

@@ -67,12 +67,12 @@ struct TradeDetailView: View {
 
             Section {
                 TradeChartView(instrument: t.instrument, levels: TradeChart.levels(t), markers: TradeChart.markers(t),
-                               defaultTimeframe: TradeWatch.timeframe(for: t, run: run(t)))
+                               defaultTimeframe: TradeWatch.timeframe(for: t, run: run(t)), trade: t)
                     .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
             } header: {
                 Text("Chart")
             } footer: {
-                Text("Dashed blue: entry zone · solid blue: your average entry · red: stop · green: take-profits (✓ booked). Arrows mark when you entered and exited.")
+                Text("Dashed blue: entry zone · solid blue: your average entry · red: stop · green: take-profits TP1–TP5 with their R (✓ booked) · light blue: today's trailing level. Arrows mark your buys and sells. Pinch or use the buttons to zoom; the square button opens it full screen, where you can turn the phone sideways.")
             }
 
             if t.status == .open || t.status == .closed {

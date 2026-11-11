@@ -83,7 +83,7 @@ struct AnalysisReportView: View {
                         Text("Plan on the chart").font(.headline).foregroundStyle(palette.textPrimary)
                         TradeChartView(instrument: run.instrument, levels: TradeChart.levels(plan),
                                        markers: [ChartMarker(time: run.startedAt, kind: .plan, text: "Analysed", below: plan.side != "long")],
-                                       defaultTimeframe: run.planTimeframe ?? run.profile.planTimeframe, height: 260)
+                                       defaultTimeframe: run.planTimeframe ?? run.profile.planTimeframe, height: 260, plan: plan)
                     }
                     .dataCard(padding: 10)
                     if let base = run.baseRate { BaseRateCard(base: base, symbol: run.instrument.symbol) }

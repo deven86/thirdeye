@@ -18,7 +18,7 @@
   const LWC = window.LightweightCharts;
   const el = document.getElementById('chart');
   let chart = null, candles = null, volume = null, levelLines = [], markerPlugin = null;
-  let locale = 'en-US', precision = 2;
+  let locale = 'en-US', precision = 2, interactive = false;
   let theme = { background: '#FFFFFF', text: '#5B6573', grid: '#EEF0F3', up: '#2E9E6B', down: '#D9534F', border: '#E3E6EA', accent: '#3B6FD8' };
 
   function post(msg) {
@@ -40,8 +40,9 @@
           return new Intl.NumberFormat(locale, { minimumFractionDigits: precision, maximumFractionDigits: precision }).format(p);
         }
       },
-      handleScale: { axisPressedMouseMove: true, pinch: true, mouseWheel: true },
-      handleScroll: { horzTouchDrag: true, vertTouchDrag: false }
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, axisDoubleClickReset: { time: true, price: true },
+                     pinch: true, mouseWheel: true },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: interactive, pressedMouseMove: true }
     });
     candles = chart.addSeries(LWC.CandlestickSeries, {
       upColor: theme.up, downColor: theme.down, borderVisible: false,
@@ -85,7 +86,7 @@
       if (!candles) return;
       levelLines.forEach(function (l) { candles.removePriceLine(l); });
       const colors = { support: theme.up + 'AA', resistance: theme.down + 'AA', entry: theme.accent, stop: theme.down,
-                       target: theme.up, muted: theme.text + '99' };
+                       target: theme.up, muted: theme.text + '99', trail: theme.accent + 'CC' };
       levelLines = levels.map(function (l) {
         return candles.createPriceLine({
           price: l.price, title: l.title, lineWidth: l.width || 1, lineStyle: (l.style === undefined ? 2 : l.style),
@@ -104,7 +105,32 @@
       if (!markerPlugin) markerPlugin = LWC.createSeriesMarkers(candles, list);
       else markerPlugin.setMarkers(list);
     },
-    clear: function () { if (candles) { candles.setData([]); volume.setData([]); } }
+    clear: function () { if (candles) { candles.setData([]); volume.setData([]); } },
+    // Full-screen mode: drag up/down moves the price scale too (the caller re-sends data after this).
+    setInteractive: function (on) {
+      if (on === interactive) return;
+      interactive = on;
+      if (chart) chart.applyOptions({ handleScroll: { horzTouchDrag: true, vertTouchDrag: on, pressedMouseMove: true } });
+    },
+    // factor < 1 zooms in (fewer bars), > 1 zooms out; anchored on the right edge so the latest bar stays in view.
+    zoom: function (factor) {
+      if (!chart) return;
+      const ts = chart.timeScale(), r = ts.getVisibleLogicalRange();
+      if (!r) return;
+      const width = Math.max(10, Math.min(5000, (r.to - r.from) * factor));
+      ts.setVisibleLogicalRange({ from: r.to - width, to: r.to });
+    },
+    fit: function () {
+      if (!chart) return;
+      chart.timeScale().fitContent();
+      candles.priceScale().applyOptions({ autoScale: true });
+    },
+    latest: function () {
+      if (!chart) return;
+      chart.timeScale().scrollToRealTime();
+      candles.priceScale().applyOptions({ autoScale: true });
+    },
+    autoPrice: function () { if (candles) candles.priceScale().applyOptions({ autoScale: true }); }
   };
 
   build();
