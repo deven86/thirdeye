@@ -512,8 +512,13 @@ nonisolated enum UpstoxReconciler {
                 }
                 // 2) A typed-in entry next to an Upstox entry of the same size (added before fills were linked):
                 //    the Upstox one has the real price, so the typed one goes.
-                for f in t.fills where excess > 1e-9 && f.kind == .entry && f.brokerID == nil && !removed.contains(f.id) {
-                    if t.fills.contains(where: { isUpstox($0) && $0.kind == .entry && !removed.contains($0.id) && abs($0.quantity - f.quantity) < 1e-9 }) {
+                //    Also when Upstox filled the order in pieces: the typed entry equals the day's Upstox entries added up.
+                //    The same goes for an entry added from the position screen ("pos:"), which carries no exact fill.
+                for f in t.fills where excess > 1e-9 && f.kind == .entry && (f.brokerID == nil || f.brokerID?.hasPrefix("pos:") == true)
+                    && !removed.contains(f.id) {
+                    let upstoxEntries = t.fills.filter { isUpstox($0) && $0.kind == .entry && !removed.contains($0.id) }
+                    let sameDay = upstoxEntries.filter { cal.isDate($0.date, inSameDayAs: f.date) }.reduce(0.0) { $0 + $1.quantity }
+                    if upstoxEntries.contains(where: { abs($0.quantity - f.quantity) < 1e-9 }) || abs(sameDay - f.quantity) < 1e-9 {
                         removed.insert(f.id); excess -= f.quantity
                         out.append((t.id, f.id, nil))
                     }

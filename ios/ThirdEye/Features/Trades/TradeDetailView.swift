@@ -22,6 +22,7 @@ struct TradeDetailView: View {
     @State private var editPlan = false
     @State private var showMoveStop = false
     @State private var newStop = ""
+    @State private var confirmInvestment = false
     @State private var confirmCancel = false
     @State private var confirmDelete = false
 
@@ -252,6 +253,9 @@ struct TradeDetailView: View {
                     Button { sheet = .exit } label: { Label("Record exit / take profit", systemImage: "arrow.up.right") }
                     if !t.isInvestment {
                         Button { newStop = plainPrice(t.stopLoss); showMoveStop = true } label: { Label("Move stop-loss", systemImage: "arrow.up.and.down") }
+                        if t.isLong, t.instrument.provider == .upstox, t.instrument.kind == .equity || t.instrument.kind == .etf {
+                            Button { confirmInvestment = true } label: { Label("Hold it as an investment instead", systemImage: "calendar") }
+                        }
                     }
                 }
                 if let id = t.analysisID, let run = analyses.runs.first(where: { $0.id == id }) {
@@ -285,6 +289,10 @@ struct TradeDetailView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Only tighten a stop (move it toward profit). Widening it increases your risk.")
+        }
+        .confirmationDialog("Hold \(t.instrument.symbol) as an investment? The stop-loss and targets are removed and the monthly investment list decides when to sell. Cancel any stop-loss or GTT order for it at Upstox yourself.",
+                            isPresented: $confirmInvestment, titleVisibility: .visible) {
+            Button("Make it an investment") { store.save(t.asInvestment()) }
         }
         .confirmationDialog("Cancel this upcoming trade?", isPresented: $confirmCancel, titleVisibility: .visible) {
             Button("Cancel trade", role: .destructive) { store.cancel(t) }

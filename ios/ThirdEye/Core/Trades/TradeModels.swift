@@ -65,6 +65,20 @@ nonisolated struct Trade: Codable, Hashable, Sendable, Identifiable {
 
     var isLong: Bool { side == "long" }
     var isInvestment: Bool { investment == true }
+
+    /// Turns a trade with a plan into an investment from the monthly list: the stop and targets go, the clock
+    /// runs a year. Fills are kept.
+    func asInvestment(now: Date = Date()) -> Trade {
+        var t = self
+        t.investment = true
+        t.stopLoss = 0
+        t.initialStop = 0
+        t.takeProfits = []
+        t.badge = .longTerm
+        t.completeBy = max(t.completeBy, now.addingTimeInterval(365 * 86_400))
+        t.watchBaseline = nil
+        return t
+    }
     var lastCheck: TradeCheck? { watchLog?.first }
     var lastAIReview: AIReview? { watchLog?.compactMap(\.ai).first }
     var plannedEntryMid: Double { (plannedEntryLow + plannedEntryHigh) / 2 }
