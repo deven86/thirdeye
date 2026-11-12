@@ -64,6 +64,8 @@ Tailscale makes a private, encrypted network between your iPhone and your PC. It
    cd C:\ThirdEye
    thirdeye-monitor install
    ```
+   - In **PowerShell** (what Windows Terminal opens) type `.\thirdeye-monitor install` — PowerShell runs a
+     program from the current folder only with `.\` in front ("is not recognized as the name of a cmdlet").
    - If Windows says *"Windows protected your PC"*: **More info → Run anyway** (the program isn't
      code-signed; it is built from this repository's public source by GitHub).
    - If step 3/4 prints a `login.tailscale.com` link: open it, allow HTTPS/Serve for the PC, then run
@@ -125,3 +127,15 @@ the PC automatically.
 
 Administrator Command Prompt: `C:\ThirdEye\thirdeye-monitor uninstall`, then delete `C:\ThirdEye`
 and `C:\ProgramData\ThirdEye`.
+
+## Updating the monitor
+
+1. Download the latest zip (link in Part C) and unzip `thirdeye-monitor.exe` over the old one in `C:\ThirdEye`.
+   If Windows says the file is in use: run `thirdeye-monitor uninstall` (as administrator) first.
+2. Administrator Command Prompt: `cd C:\ThirdEye` then `thirdeye-monitor install`
+   (PowerShell: `.\thirdeye-monitor install`). Pairing, keys and settings are kept.
+3. iPhone: Settings → Alerts → pull down to refresh. The version shows in `thirdeye-monitor status`.
+
+Monitor **0.11** adds the **daily investment check**: at 15:50 IST on trading days the PC checks each investment
+you hold (Pro mode → Investment list) and NIFTY 50, and alerts when a holding leaves its uptrend (its label turns
+SELL) or comes back, and when NIFTY closes below its 50- or 200-day average or falls 10 % / 20 % below its high.

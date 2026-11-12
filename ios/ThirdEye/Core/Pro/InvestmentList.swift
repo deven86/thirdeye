@@ -114,7 +114,8 @@ nonisolated enum InvestmentBuilder {
     /// The monthly rule. `held`: product key → symbol of the shares you own. `swing`: product keys of stocks you
     /// hold as an open swing trade in Third Eye (their own plan decides). Returns advice for every list entry
     /// (by instrument id) and for every holding that is not on the list (by product key).
-    static func advice(_ list: InvestmentList, held: [String: String], swing: Set<String>)
+    /// `lostUptrend`: holdings the daily check found out of their uptrend since the list was built — SELL now.
+    static func advice(_ list: InvestmentList, held: [String: String], swing: Set<String>, lostUptrend: Set<String> = [])
         -> (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) {
         let ranks = list.ranks ?? [:]
         let scanned = list.scanned ?? [:]
@@ -125,6 +126,8 @@ nonisolated enum InvestmentBuilder {
             let a: InvestmentAdvice
             if swing.contains(key) {
                 a = .init(action: .swing, reason: "An open swing trade in Third Eye — follow its own stop, target and time limit.")
+            } else if lostUptrend.contains(key) {
+                a = .init(action: .sell, reason: "Lost its uptrend at the daily check (below its 200-day average, or the 50-day below the 200-day). Sell before the next monthly review and use the money for a BUY.")
             } else if let r = ranks[key], r <= keepRank {
                 kept += 1
                 a = .init(action: .hold, reason: "Number \(r) by 12-month strength and still in its uptrend — keep it (the rule keeps anything in the top \(keepRank)).")

@@ -176,8 +176,9 @@ func (s *Server) device(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Trades   []WatchTrade `json:"trades"`
-		Settings *Settings    `json:"settings"`
+		Trades   []WatchTrade    `json:"trades"`
+		Settings *Settings       `json:"settings"`
+		Holdings *[]WatchHolding `json:"holdings"` // nil: an app before 0.20.1, keep what is there
 	}
 	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, "bad request: "+err.Error())
@@ -209,6 +210,23 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	for id := range st.S.LiveActivities {
 		if !keep[id] {
 			delete(st.S.LiveActivities, id) // trade closed: the app ends the activity itself
+		}
+	}
+	if in.Holdings != nil {
+		var hs []WatchHolding
+		held := map[string]bool{}
+		for _, h := range *in.Holdings {
+			if h.ID == "" || h.ProviderKey == "" || held[h.ID] {
+				continue
+			}
+			held[h.ID] = true
+			hs = append(hs, h)
+		}
+		st.S.Holdings = hs
+		for id := range st.S.HoldingMem {
+			if !held[id] {
+				delete(st.S.HoldingMem, id) // sold: a later buy starts fresh
+			}
 		}
 	}
 	_ = st.Save()

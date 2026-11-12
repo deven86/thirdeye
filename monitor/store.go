@@ -44,6 +44,11 @@ type State struct {
 	LastSummary    map[string]time.Time     `json:"lastSummary"`
 	LastLoginNag   time.Time                `json:"lastLoginNag"`
 	LiveActivities map[string]*LiveActivity `json:"liveActivities"` // trade ID → Lock Screen activity
+	// Daily investment check (0.11): what to check, state at the last check, and when it last ran.
+	Holdings          []WatchHolding            `json:"holdings,omitempty"`
+	HoldingMem        map[string]*HoldingMemory `json:"holdingMem,omitempty"`
+	HoldingsCheckedOn string                    `json:"holdingsCheckedOn,omitempty"`
+	HoldingsTriedAt   time.Time                 `json:"holdingsTriedAt,omitempty"`
 }
 
 const maxAlerts = 200
@@ -75,6 +80,9 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	if st.S.LiveActivities == nil {
 		st.S.LiveActivities = map[string]*LiveActivity{}
+	}
+	if st.S.HoldingMem == nil {
+		st.S.HoldingMem = map[string]*HoldingMemory{}
 	}
 	if st.S.LastSummary == nil {
 		st.S.LastSummary = map[string]time.Time{}

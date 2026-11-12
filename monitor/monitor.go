@@ -230,6 +230,11 @@ func (m *Monitor) Tick(ctx context.Context, now time.Time) {
 		m.deliver(ctx, devices, chart, now)
 		alerts = append(alerts, chart...)
 	}
+	// Daily investment and NIFTY check, once per trading day after 15:50 IST.
+	if held := m.holdingTick(ctx, now); len(held) > 0 {
+		m.deliver(ctx, devices, held, now)
+		alerts = append(alerts, held...)
+	}
 	m.mu.Lock()
 	m.lastLoopAt = now
 	m.mu.Unlock()
@@ -485,12 +490,16 @@ type StatusResponse struct {
 	Providers  map[string]string `json:"providers"`
 	Trades     []TradeStatus     `json:"trades"`
 	Alerts     []Alert           `json:"alerts"`
+	// Features this version has ("holdings": the daily investment check), and that check's last IST date.
+	Features          []string `json:"features"`
+	HoldingsCheckedOn string   `json:"holdingsCheckedOn,omitempty"`
 }
 
 func (m *Monitor) Status(now time.Time) StatusResponse {
 	m.store.Lock()
 	s := StatusResponse{Version: version, StartedAt: m.startedAt, Now: now, Watching: len(m.store.S.Watch),
-		Devices: len(m.store.S.Devices), Providers: map[string]string{}}
+		Devices: len(m.store.S.Devices), Providers: map[string]string{}, Features: []string{"holdings"},
+		HoldingsCheckedOn: m.store.S.HoldingsCheckedOn}
 	hasKey := m.store.S.Secrets["apnsKey"] != ""
 	for _, t := range m.store.S.Watch {
 		ts := TradeStatus{ID: t.ID, Symbol: t.Symbol, MarketOpen: MarketOpen(t, now)}

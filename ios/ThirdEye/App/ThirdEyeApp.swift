@@ -20,6 +20,7 @@ struct ThirdEyeApp: App {
     @State private var lossStudy = LossStudy()
     @State private var shadow = ShadowStore()
     @State private var investments = InvestmentStore()
+    @State private var investWatch = InvestmentWatchStore()
 
     var body: some Scene {
         WindowGroup {
@@ -43,6 +44,7 @@ struct ThirdEyeApp: App {
             .environment(lossStudy)
             .environment(shadow)
             .environment(investments)
+            .environment(investWatch)
         }
     }
 }
@@ -64,6 +66,7 @@ struct RootView: View {
     @Environment(LossStudy.self) private var lossStudy
     @Environment(ShadowStore.self) private var shadow
     @Environment(InvestmentStore.self) private var investments
+    @Environment(InvestmentWatchStore.self) private var investWatch
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -104,11 +107,13 @@ struct RootView: View {
         // switching Close-only breaks re-sends the alert wording to the PC.
         .onChange(of: settings.pro) { old, new in
             if old.charges != new.charges { trades.syncChargeEstimates(on: new.charges) }
-            if old.watch != new.watch { monitor.scheduleSync(trades.trades) }
+            if old.watch != new.watch || old.invest != new.invest { monitor.scheduleSync(trades.trades) }
+            if old.invest != new.invest { Task { await InvestmentWatchStore.scheduleMonthly(new.invest) } }
         }
         .onChange(of: market.upstoxTokenExpiry) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .onChange(of: market.hasTwelveDataKey) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .task {
+            await InvestmentWatchStore.scheduleMonthly(settings.pro.invest)
             await monitor.refreshAll(trades: trades.trades, market: market)
             WidgetPublisher.publish(trades: trades.trades, monitor: monitor, force: true)
         }
@@ -126,6 +131,11 @@ struct RootView: View {
                 // Pro mode (both skipped when it is off): fees for fills that arrived without any, and the paper picks.
                 if settings.pro.charges { trades.syncChargeEstimates(on: true) }
                 if settings.pro.shadow { await shadow.gradeDue(market: market) }
+                // Daily investment and NIFTY check after the close; the PC sends these alerts when it can.
+                if settings.pro.invest {
+                    await investWatch.checkDue(trades: trades.trades, list: investments.latest, held: upstoxSync.heldShares,
+                                               market: market, notify: !monitor.checksHoldings)
+                }
                 await guardian.checkDue(trades: trades, market: market, analyses: analyses, settings: settings)
                 // Followed Watch picks (daily) and the weekly thesis check of open trades.
                 await followUps.checkDue(trades: trades.trades, context: .init(market: market, settings: settings, store: analyses),

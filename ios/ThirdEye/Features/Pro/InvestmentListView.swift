@@ -9,6 +9,8 @@ struct InvestmentListView: View {
     @Environment(UpstoxSync.self) private var upstoxSync
     @Environment(TradeStore.self) private var trades
     @Environment(AnalysisStore.self) private var analyses
+    @Environment(InvestmentWatchStore.self) private var watch
+    @Environment(MonitorStore.self) private var monitor
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @State private var confirmCheck: InvestmentEntry?
@@ -22,7 +24,7 @@ struct InvestmentListView: View {
     }
 
     private func advice(_ list: InvestmentList) -> (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) {
-        InvestmentBuilder.advice(list, held: upstoxSync.heldShares ?? [:], swing: swingKeys)
+        InvestmentBuilder.advice(list, held: upstoxSync.heldShares ?? [:], swing: swingKeys, lostUptrend: watch.lostUptrend)
     }
 
     private let universe = IndiaUniverse.nifty200
@@ -34,6 +36,7 @@ struct InvestmentListView: View {
             if let list = store.latest {
                 let a = advice(list)
                 actionSection(list, holdings: a.holdings)
+                dailySection(list)
                 listSection(list, advice: a.entries)
                 returnSection(list)
             }
@@ -130,6 +133,70 @@ struct InvestmentListView: View {
         } footer: {
             Text("Price change only, before charges and dividends, from the prices on the day the list was made. A few weeks say nothing — judge it over many months.")
         }
+    }
+
+    // MARK: Daily check
+
+    @ViewBuilder
+    private func dailySection(_ list: InvestmentList) -> some View {
+        Section {
+            if let m = watch.state.market {
+                Label {
+                    Text(m.line).font(.callout)
+                } icon: {
+                    Image(systemName: m.depth == 2 ? "exclamationmark.octagon.fill" : (m.below200 || m.depth == 1) ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(m.depth == 2 ? palette.down : (m.below200 || m.depth == 1) ? palette.warning : palette.up)
+                }
+                Text(marketAdvice(m)).font(.caption).foregroundStyle(palette.textSecondary)
+            }
+            ForEach(watch.state.rows) { r in
+                HStack(spacing: 8) {
+                    Image(systemName: r.trend.map { $0.up ? "arrow.up.right.circle.fill" : "arrow.down.right.circle.fill" } ?? "questionmark.circle")
+                        .foregroundStyle(r.trend.map { $0.up ? palette.up : palette.down } ?? palette.textSecondary)
+                    Text(r.symbol).font(.callout.weight(.semibold))
+                    Spacer()
+                    Text(r.trend.map { $0.up ? "in its uptrend" : "out of its uptrend → SELL" } ?? (r.error ?? "—"))
+                        .font(.caption).foregroundStyle(r.trend.map { $0.up ? palette.textSecondary : palette.down } ?? palette.textSecondary)
+                        .lineLimit(2).multilineTextAlignment(.trailing)
+                }
+            }
+            if watch.state.rows.isEmpty && watch.state.market != nil {
+                Text("No investments to check yet. Holdings are added here once they are in Trades as investments (or read from Upstox).")
+                    .font(.caption).foregroundStyle(palette.textSecondary)
+            }
+            Button {
+                Task {
+                    await watch.checkDue(trades: trades.trades, list: store.latest, held: upstoxSync.heldShares, market: market,
+                                         notify: !monitor.checksHoldings, force: true)
+                }
+            } label: {
+                Label(watch.running ? "Checking…" : "Check now", systemImage: "waveform.path.ecg")
+            }
+            .disabled(watch.running || !market.upstoxLoggedIn)
+            Label(pcLine, systemImage: monitor.checksHoldings ? "desktopcomputer" : "iphone")
+                .font(.caption).foregroundStyle(palette.textSecondary)
+        } header: {
+            ProHeader(title: "Daily check" + (watch.state.lastCheck.map { " · \($0.formatted(date: .abbreviated, time: .shortened))" } ?? ""))
+        } footer: {
+            Text("After every close the uptrend of each investment you hold is checked again — the same test the list uses (above the 200-day average, 50-day above the 200-day). One that fails turns SELL at once, with a notification, instead of waiting for the next list. NIFTY 50 is checked too: below its 50-day average new trades get half size, below its 200-day or 10% under its high new BUYs pause, 20% under its high is a bear market. The rank (top \(InvestmentBuilder.keepRank)) is still judged once a month, when you rebuild the list.")
+        }
+    }
+
+    private var pcLine: String {
+        if monitor.checksHoldings {
+            return "Your PC also runs this check at 15:50 every trading day and sends the alerts, even when Third Eye is closed."
+        }
+        if monitor.isPaired && monitor.isOnline {
+            return "Update the PC monitor to 0.11 so it runs this check at 15:50 even when Third Eye is closed. Until then it runs when you open the app."
+        }
+        return "Runs when you open Third Eye after 15:40. Connect the PC monitor (Settings → Alerts) to get these alerts even when the app is closed."
+    }
+
+    private func marketAdvice(_ m: InvestmentWatch.Market) -> String {
+        if m.depth == 2 { return "Bear market: no new BUYs. Sell holdings that lost their uptrend now; keep the ones still in it." }
+        if m.below200 || m.depth == 1 { return "Pause new BUYs until NIFTY is back above its 200-day average. Holdings follow their own check." }
+        if m.below50 { return "A weaker market: new trades at half size in Pro mode. Nothing to do on investments." }
+        return "Market in good shape: follow the labels as they are."
     }
 
     // MARK: The list

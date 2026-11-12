@@ -155,6 +155,30 @@ nonisolated struct MonitorDeviceRequest: Encodable, Sendable {
     var bundleID: String
 }
 
+/// An investment (or NIFTY 50) for the PC's daily check after the close: uptrend for stocks, trend and depth for NIFTY.
+nonisolated struct MonitorHolding: Codable, Hashable, Sendable {
+    var id: String
+    var symbol: String
+    var providerKey: String
+    /// stock | index
+    var kind: String
+
+    /// Open real investments in Third Eye, plus NIFTY 50. Nil while the investment list is off.
+    static func from(_ trades: [Trade], invest: Bool) -> [MonitorHolding]? {
+        guard invest else { return nil }
+        var seen = Set<String>()
+        var out: [MonitorHolding] = []
+        for t in trades where t.isInvestment && t.status == .open && t.mode == .real && t.instrument.provider == .upstox {
+            let key = UpstoxReconciler.productKey(t.instrument.id)
+            guard seen.insert(key).inserted else { continue }
+            out.append(MonitorHolding(id: key, symbol: t.instrument.symbol, providerKey: t.instrument.providerKey, kind: "stock"))
+        }
+        let n = ProMarketState.nifty
+        out.append(MonitorHolding(id: "nifty", symbol: n.symbol, providerKey: n.providerKey, kind: "index"))
+        return out
+    }
+}
+
 nonisolated struct MonitorWatchPayload: Encodable, Sendable {
     nonisolated struct Settings: Encodable, Sendable {
         var suddenMoveR: Double
@@ -163,6 +187,7 @@ nonisolated struct MonitorWatchPayload: Encodable, Sendable {
     }
     var trades: [MonitorWatchTrade]
     var settings: Settings
+    var holdings: [MonitorHolding]? = nil
 }
 
 nonisolated struct MonitorCredentialsPayload: Encodable, Sendable {
@@ -217,6 +242,10 @@ nonisolated struct MonitorStatus: Codable, Sendable {
     var providers: [String: String]
     var trades: [TradeRow]?
     var alerts: [MonitorAlert]?
+    /// What this PC version can do ("holdings": the daily investment and NIFTY check, monitor 0.11+).
+    var features: [String]? = nil
+    /// IST date of the PC's last daily investment check.
+    var holdingsCheckedOn: String? = nil
 }
 
 /// Talks to the Third Eye monitor on the user's Windows PC (over Tailscale, HTTPS) and handles push setup.
@@ -248,8 +277,17 @@ final class MonitorStore {
 
     private init() {
         address = UserDefaults.standard.string(forKey: Self.addressKey) ?? ""
-        isPaired = keychain.contains(Self.tokenAccount)
+        // A key without an address (the address is lost when the app is reinstalled, the key is not) can't reach
+        // anything: start over so the connect boxes show instead of a "Connecting…" that never ends.
+        if keychain.contains(Self.tokenAccount) && address.isEmpty {
+            try? keychain.delete(Self.tokenAccount)
+            SharedStore.delete(SharedStore.tokenAccount)
+        }
+        isPaired = keychain.contains(Self.tokenAccount) && !address.isEmpty
     }
+
+    /// The PC runs the daily investment and NIFTY check itself (and sends those alerts).
+    var checksHoldings: Bool { isOnline && status?.features?.contains("holdings") == true }
 
     /// Online = it checked prices within the last 15 minutes.
     var isOnline: Bool {
@@ -444,7 +482,8 @@ final class MonitorStore {
         guard isPaired else { return }
         let payload = MonitorWatchPayload(trades: trades.compactMap(MonitorWatchTrade.from),
                                           settings: .init(suddenMoveR: 1, summaryTimes: ["09:00", "21:00"],
-                                                          timeZone: TimeZone.current.identifier))
+                                                          timeZone: TimeZone.current.identifier),
+                                          holdings: MonitorHolding.from(trades, invest: ProFlags.stored().invest))
         do {
             _ = try await request("PUT", "/v1/watch", body: payload)
             lastSyncAt = Date()

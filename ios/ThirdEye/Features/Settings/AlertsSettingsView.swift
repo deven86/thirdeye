@@ -109,7 +109,7 @@ struct AlertsSettingsView: View {
         } header: {
             Text("Connect your PC")
         } footer: {
-            Text("On the PC, `thirdeye-monitor install` (or `thirdeye-monitor pair`) shows both. Tailscale must be on, on this iPhone and the PC. If the name can't be found, type the PC's Tailscale IP (100.…) instead.")
+            Text("On the PC, in the C:\\ThirdEye folder, `thirdeye-monitor pair` shows both (in PowerShell type `.\\thirdeye-monitor pair`). Tailscale must be on, on this iPhone and the PC. If the name can't be found, type the PC's Tailscale IP (100.…) instead.")
         }
     }
 

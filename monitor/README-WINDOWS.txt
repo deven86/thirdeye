@@ -18,6 +18,17 @@ SETUP (once)
 If Windows SmartScreen says "Windows protected your PC": click "More info" -> "Run anyway"
 (the program is not code-signed; it is built from the public source on GitHub).
 
+POWERSHELL: Windows Terminal opens PowerShell, which runs a program in the current folder only with .\ in
+front. There, type  .\thirdeye-monitor install  /  .\thirdeye-monitor pair  /  .\thirdeye-monitor status
+
+UPDATING to a new version: download the new zip, unzip thirdeye-monitor.exe over the old one in C:\ThirdEye
+(stop it first with  thirdeye-monitor uninstall  if Windows says the file is in use), then run
+thirdeye-monitor install  again as administrator. Your pairing and settings are kept.
+
+DAILY INVESTMENT CHECK (0.11+): every trading day at 15:50 IST the PC checks the investments you hold
+(Pro mode -> Investment list) and NIFTY 50, and alerts when a holding leaves its uptrend (it turns SELL),
+comes back, or when NIFTY falls below its 50/200-day average or 10% / 20% below its high.
+
 OTHER COMMANDS (in C:\ThirdEye)
   thirdeye-monitor status      what it watches, last prices, recent alerts
   thirdeye-monitor pair        a new pairing code
