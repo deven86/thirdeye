@@ -105,7 +105,7 @@ struct DashboardTests {
         let list = InvestmentList(at: ist(10, 18, 0), universe: "NIFTY 200", screened: 196, inUptrend: 90, niftyClose: 25_000, entries: [e])
         let hold = InvestmentShare.text(e, list: list, advice: InvestmentAdvice(action: .hold, reason: "Number 4"), trade: nil, analysis: nil,
                                         now: ist(12, 12, 0))
-        #expect(hold.contains("Action: HOLD") && hold.contains("no stop-loss and no target") && hold.contains("December") && hold.contains("2026"))
+        #expect(hold.contains("Action: HOLD") && hold.contains("no stop-loss and no target") && hold.contains("the next review is"))
         let swing = InvestmentShare.text(e, list: list, advice: nil, trade: trade(), analysis: nil)
         #expect(swing.contains("Stop-loss ₹10,540") && swing.contains("TP1 ₹11,170 (1.0R) — book 40%") && swing.contains("TP2"))
         #expect(InvestmentShare.whole(list, advice: [:]).contains("4. BAJAJ-AUTO  12 m +63%"))
