@@ -1,0 +1,94 @@
+import Foundation
+import Observation
+import UserNotifications
+
+/// Live prices for the dashboard and the urgent list that turns the app red.
+@Observable
+final class DashboardStore {
+    private(set) var items: [DashItem] = []
+    private(set) var updatedAt: Date?
+    let prices = PriceBook()
+    /// Urgent item id → the IST day it was acknowledged ("yyyy-MM-dd").
+    private var acknowledged: [String: String]
+    private static let ackKey = "dashboard.acknowledged"
+
+    init() {
+        acknowledged = (UserDefaults.standard.dictionary(forKey: Self.ackKey) as? [String: String]) ?? [:]
+    }
+
+    var urgent: [DashItem] { items.filter { $0.level == .urgent } }
+    var important: [DashItem] { items.filter { $0.level == .important } }
+    var actions: [DashItem] { items.filter { $0.level == .action } }
+
+    /// Red while any urgent item is not acknowledged today. Fixed items drop out at the next refresh.
+    var red: Bool { urgent.contains { acknowledged[$0.id] != Self.today() } }
+
+    func acknowledgeAll() {
+        let day = Self.today()
+        for i in urgent { acknowledged[i.id] = day }
+        acknowledged = acknowledged.filter { $0.value == day }
+        UserDefaults.standard.set(acknowledged, forKey: Self.ackKey)
+    }
+
+    func isAcknowledged(_ item: DashItem) -> Bool { acknowledged[item.id] == Self.today() }
+
+    func refresh(trades: [Trade], market: MarketStore, sync: UpstoxSync, watch: InvestmentWatchStore,
+                 investments: InvestmentStore, monitor: MonitorStore, settings: AppSettings) async {
+        let active = trades.filter { $0.mode == .real && ($0.status == .open || $0.status == .upcoming) }
+        let instruments = Array(Dictionary(grouping: active.map(\.instrument), by: \.id).compactMap(\.value.first).prefix(25))
+        if market.upstoxLoggedIn || instruments.contains(where: { $0.provider != .upstox }) {
+            await prices.refresh(instruments, market: market)
+        }
+        var priceMap: [String: Double] = [:]
+        for i in instruments { if let p = prices.price(i) { priceMap[i.id] = p } }
+
+        var buys: [String] = []
+        var due = false
+        if settings.pro.invest, let list = investments.latest {
+            due = InvestmentBuilder.isDue(list)
+            let swing = Set(trades.filter { ($0.status == .open || $0.status == .upcoming) && !$0.isInvestment && !$0.takeProfits.isEmpty }
+                .map { UpstoxReconciler.productKey($0.instrument.id) })
+            let advice = InvestmentBuilder.advice(list, held: sync.heldShares ?? [:], swing: swing, lostUptrend: watch.lostUptrend)
+            buys = list.entries.filter { advice.entries[$0.instrument.id]?.action == .buy }.map(\.instrument.symbol)
+        } else if settings.pro.invest {
+            due = true
+        }
+        let lost = settings.pro.invest ? watch.state.rows.filter { watch.lostUptrend.contains($0.key) }.map(\.symbol) : []
+        let inputs = DashboardBuilder.Inputs(
+            trades: trades, prices: priceMap, stops: sync.plan?.stops ?? [], mismatches: sync.plan?.mismatches.count ?? 0,
+            lostUptrend: lost, market: settings.pro.invest ? watch.state.market : nil, upstoxLoggedIn: market.upstoxLoggedIn,
+            monitorPaired: monitor.isPaired, monitorOnline: monitor.isOnline || monitor.lastStatusAt == nil,
+            listBuys: buys, listDue: due)
+        items = DashboardBuilder.items(inputs)
+        updatedAt = Date()
+        await notifyNewUrgent(pcWatchesStops: monitor.isOnline)
+    }
+
+    /// One notification per urgent item per day (the PC already alerts a stop being hit while it is online),
+    /// and the app icon shows how many are open.
+    private func notifyNewUrgent(pcWatchesStops: Bool) async {
+        let day = Self.today()
+        var sent = (UserDefaults.standard.dictionary(forKey: Self.sentKey) as? [String: String]) ?? [:]
+        sent = sent.filter { $0.value == day }
+        for i in urgent where sent[i.id] == nil && !(pcWatchesStops && i.id.hasPrefix("stop.")) {
+            let content = UNMutableNotificationContent()
+            content.title = "🔴 " + i.title
+            content.body = i.detail
+            content.sound = .default
+            content.interruptionLevel = .timeSensitive
+            var tradeID: String?
+            if case .trade(let id) = i.link { tradeID = id.uuidString }
+            await NotificationLog.post(content, id: "urgent.\(i.id).\(day)", kind: "urgent", tradeID: tradeID)
+            sent[i.id] = day
+        }
+        UserDefaults.standard.set(sent, forKey: Self.sentKey)
+        try? await UNUserNotificationCenter.current().setBadgeCount(urgent.count)
+    }
+
+    private static let sentKey = "dashboard.notified"
+
+    static func today(_ now: Date = Date()) -> String {
+        let c = MarketClock.ist.dateComponents([.year, .month, .day], from: now)
+        return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+    }
+}

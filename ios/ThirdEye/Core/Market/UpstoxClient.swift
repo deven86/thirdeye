@@ -162,6 +162,42 @@ nonisolated struct UpstoxCandleClient: CandleSource {
         return last.close
     }
 
+    /// Full market quotes for up to 500 keys in one call: last price and change since the previous close.
+    /// `{"data":{"NSE_EQ:RELIANCE":{"last_price":..,"net_change":..,"instrument_token":"NSE_EQ|INE…","ohlc":{..}}}}`
+    func dayChanges(_ keys: [String]) async throws -> [String: DayChange] {
+        var out: [String: DayChange] = [:]
+        for chunk in stride(from: 0, to: keys.count, by: 450).map({ Array(keys[$0..<min($0 + 450, keys.count)]) }) {
+            var c = URLComponents(string: "https://api.upstox.com/v2/market-quote/quotes")!
+            c.queryItems = [URLQueryItem(name: "instrument_key", value: chunk.joined(separator: ","))]
+            var request = URLRequest(url: c.url!)
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            let (data, status) = try await MarketHTTP.data(for: request)
+            switch status {
+            case 200: out.merge(Self.parseDayChanges(data)) { a, _ in a }
+            case 401: throw MarketDataError.loginRequired
+            case 429: throw MarketDataError.rateLimited
+            default: throw MarketDataError.http(status, ProviderHTTP.errorMessage(from: data))
+            }
+        }
+        return out
+    }
+
+    static func parseDayChanges(_ data: Data) -> [String: DayChange] {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payload = root["data"] as? [String: Any] else { return [:] }
+        var out: [String: DayChange] = [:]
+        for case let q as [String: Any] in payload.values {
+            guard let key = q["instrument_token"] as? String, let last = (q["last_price"] as? NSNumber)?.doubleValue, last > 0 else { continue }
+            let change = (q["net_change"] as? NSNumber)?.doubleValue
+            let prev = change.map { last - $0 }
+                ?? ((q["ohlc"] as? [String: Any])?["close"] as? NSNumber)?.doubleValue
+            guard let prev, prev > 0 else { continue }
+            out[key] = DayChange(price: last, previousClose: prev, volume: (q["volume"] as? NSNumber)?.doubleValue)
+        }
+        return out
+    }
+
     static func parseLTP(_ data: Data, key: String) -> Double? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let payload = root["data"] as? [String: Any] else { return nil }

@@ -11,6 +11,8 @@ final class AppSettings {
         static let relockSeconds = "settings.relockSeconds"
         static let tierAssignments = "settings.tierAssignments"
         static let paperMode = "settings.paperMode"
+        static let redAlerts = "settings.redAlerts"
+        static let topMovers = "settings.topMovers"
         static let hideLockScreenPnL = "settings.hideLockScreenPnL"
         static let riskPercent = "settings.riskPercent"
         static let capital = "settings.capitalByCurrency"
@@ -53,6 +55,16 @@ final class AppSettings {
     /// Paper-trading is the default. Real-money mode requires Face ID to enable (M5).
     var paperMode: Bool {
         didSet { defaults.set(paperMode, forKey: Keys.paperMode) }
+    }
+
+    /// Something urgent turns the whole app red until it is fixed or acknowledged (0.21).
+    var redAlerts: Bool {
+        didSet { defaults.set(redAlerts, forKey: Keys.redAlerts) }
+    }
+
+    /// After the close, find the day's top 3 NIFTY 200 gainers and ask the AI why (one call with web search).
+    var topMovers: Bool {
+        didSet { defaults.set(topMovers, forKey: Keys.topMovers) }
     }
 
     var hideLockScreenPnL: Bool {
@@ -255,6 +267,8 @@ final class AppSettings {
         let relock = defaults.integer(forKey: Keys.relockSeconds)
         relockSeconds = relock == 0 ? 30 : relock
         paperMode = defaults.object(forKey: Keys.paperMode) as? Bool ?? true
+        redAlerts = defaults.object(forKey: Keys.redAlerts) as? Bool ?? true
+        topMovers = defaults.object(forKey: Keys.topMovers) as? Bool ?? true
         hideLockScreenPnL = defaults.object(forKey: Keys.hideLockScreenPnL) as? Bool ?? false
         let risk = defaults.double(forKey: Keys.riskPercent)
         riskPercent = risk > 0 ? risk : 1

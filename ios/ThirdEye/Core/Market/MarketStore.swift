@@ -179,6 +179,18 @@ final class MarketStore {
         }
     }
 
+    /// Today's change for many Upstox products at once (one call per 450).
+    func dayChanges(_ instruments: [Instrument]) async throws -> [String: DayChange] {
+        guard hasUpstoxKeys else { throw MarketDataError.notConfigured("Upstox") }
+        do {
+            return try await UpstoxCandleClient(accessToken: try validUpstoxToken())
+                .dayChanges(instruments.filter { $0.provider == .upstox }.map(\.providerKey))
+        } catch MarketDataError.loginRequired {
+            logOutUpstox()
+            throw MarketDataError.loginRequired
+        }
+    }
+
     // MARK: Instrument universe
 
     /// Loads cached lists instantly, then refreshes stale ones in the background.

@@ -23,6 +23,7 @@ struct MarketsView: View {
                 } footer: {
                     Text("Search above to find any product. Swipe left to remove.")
                 }
+                TopMoversSection()
                 Section("Data sources") {
                     SourceStatusRow()
                 }

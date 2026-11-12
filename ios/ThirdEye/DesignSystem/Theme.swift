@@ -161,6 +161,8 @@ struct ThemeHost<Content: View>: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    /// Optional so previews and snapshot tests work without it.
+    @Environment(DashboardStore.self) private var dashboard: DashboardStore?
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -180,7 +182,17 @@ struct ThemeHost<Content: View>: View {
             palette.neutral = Color(hex: 0xC9D0DA)
             palette.textSecondary = Color.white.opacity(0.78)
         }
+        // Red alert: something urgent is not fixed or acknowledged — accents and the background turn red.
+        let red = settings.redAlerts && (dashboard?.red ?? false)
+        if red {
+            palette.accent = palette.down
+            palette.warning = palette.down
+            if !skin {
+                palette.background = (settings.theme.colorScheme ?? systemScheme) == .dark ? Color(hex: 0x2A1416) : Color(hex: 0xFBE9E8)
+            }
+        }
         return content
+            .environment(\.redAlert, red)
             .environment(\.palette, palette)
             .environment(\.skinActive, skin)
             .environment(\.glassAllowed, settings.theme.allowsGlass && !reduceTransparency)

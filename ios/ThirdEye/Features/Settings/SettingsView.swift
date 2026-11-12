@@ -6,10 +6,32 @@ struct SettingsView: View {
     @Environment(AppLock.self) private var lock
     @Environment(MarketStore.self) private var market
     @Environment(MonitorStore.self) private var monitor
+    @Environment(UserProfile.self) private var profile
 
     var body: some View {
         @Bindable var settings = settings
         Form { Group {
+            Section {
+                NavigationLink { ProfileView() } label: {
+                    HStack(spacing: 12) {
+                        ProfileAvatar(size: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profile.fullName.isEmpty ? "Your profile" : profile.fullName).font(.headline)
+                            Text(profile.email.isEmpty ? "Name, photo, email and phone" : profile.email)
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                NavigationLink { GettingStartedView() } label: {
+                    Label("Setup & score preview", systemImage: "checklist")
+                }
+                Toggle(isOn: $settings.redAlerts) {
+                    Label("Turn the app red when something is urgent", systemImage: "exclamationmark.octagon")
+                }
+            } footer: {
+                Text("Urgent: a stop hit while the trade is still open, no stop (or too many) at Upstox, an investment that turned SELL, a bear market, or an expired Upstox login. The colour stays until it is fixed or you acknowledge it for the day on Home.")
+            }
+
             Section("Artificial intelligence") {
                 NavigationLink {
                     AIProvidersView()

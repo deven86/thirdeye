@@ -42,6 +42,8 @@ enum Skin: String, CaseIterable, Identifiable {
 
 extension EnvironmentValues {
     @Entry var skinActive: Bool = false
+    /// Something urgent is open and not acknowledged (Settings → red alerts on).
+    @Entry var redAlert: Bool = false
 }
 
 /// The user's own wallpaper, saved once (downscaled) in Application Support.

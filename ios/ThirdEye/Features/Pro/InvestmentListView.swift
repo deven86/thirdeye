@@ -267,8 +267,11 @@ struct InvestmentListView: View {
 
     private func listSection(_ list: InvestmentList, advice: [String: InvestmentAdvice]) -> some View {
         Section {
+            ShareLink(item: InvestmentShare.whole(list, advice: list.ranks == nil ? [:] : advice)) {
+                Label("Share the whole list", systemImage: "square.and.arrow.up")
+            }
             ForEach(list.entries) { e in
-                entryRow(e, change: store.returns[list.id]?.byStock[e.instrument.id], advice: list.ranks == nil ? nil : advice[e.instrument.id])
+                entryRow(e, list: list, change: store.returns[list.id]?.byStock[e.instrument.id], advice: list.ranks == nil ? nil : advice[e.instrument.id])
             }
         } header: {
             Text("\(list.universe) · \(list.at.formatted(date: .abbreviated, time: .omitted))")
@@ -277,7 +280,14 @@ struct InvestmentListView: View {
         }
     }
 
-    private func entryRow(_ e: InvestmentEntry, change: Double?, advice: InvestmentAdvice?) -> some View {
+    private func shareText(_ e: InvestmentEntry, list: InvestmentList, advice: InvestmentAdvice?) -> String {
+        let key = UpstoxReconciler.productKey(e.instrument.id)
+        let trade = trades.trades.first { UpstoxReconciler.productKey($0.instrument.id) == key && ($0.status == .open || $0.status == .upcoming) }
+        let run = analyses.latest(for: e.instrument).flatMap { Date().timeIntervalSince($0.startedAt) < 30 * 86_400 ? $0 : nil }
+        return InvestmentShare.text(e, list: list, advice: advice, trade: trade, analysis: run)
+    }
+
+    private func entryRow(_ e: InvestmentEntry, list: InvestmentList, change: Double?, advice: InvestmentAdvice?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             if let advice {
                 HStack(spacing: 8) {
@@ -330,6 +340,10 @@ struct InvestmentListView: View {
                 }
                 .buttonStyle(.borderless)
             }
+            ShareLink(item: shareText(e, list: list, advice: advice)) {
+                Label("Share", systemImage: "square.and.arrow.up").font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.borderless)
         }
     }
 

@@ -21,6 +21,9 @@ struct ThirdEyeApp: App {
     @State private var shadow = ShadowStore()
     @State private var investments = InvestmentStore()
     @State private var investWatch = InvestmentWatchStore()
+    @State private var dashboard = DashboardStore()
+    @State private var movers = TopMoversStore()
+    @State private var profile = UserProfile()
 
     var body: some Scene {
         WindowGroup {
@@ -45,6 +48,9 @@ struct ThirdEyeApp: App {
             .environment(shadow)
             .environment(investments)
             .environment(investWatch)
+            .environment(dashboard)
+            .environment(movers)
+            .environment(profile)
         }
     }
 }
@@ -67,6 +73,8 @@ struct RootView: View {
     @Environment(ShadowStore.self) private var shadow
     @Environment(InvestmentStore.self) private var investments
     @Environment(InvestmentWatchStore.self) private var investWatch
+    @Environment(DashboardStore.self) private var dashboard
+    @Environment(TopMoversStore.self) private var movers
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -143,6 +151,10 @@ struct RootView: View {
                 // Study recent losing trades (root cause + lessons) — a few a day.
                 await lossStudy.checkDue(trades: trades, market: market, analyses: analyses, settings: settings)
                 await monitor.refreshStatus()
+                // Urgent / important items (red mode, the Home dashboard) and the day's top movers after the close.
+                await dashboard.refresh(trades: trades.trades, market: market, sync: upstoxSync, watch: investWatch,
+                                        investments: investments, monitor: monitor, settings: settings)
+                await movers.runDue(market: market, settings: settings)
                 WidgetPublisher.publish(trades: trades.trades, monitor: monitor)
                 try? await Task.sleep(for: .seconds(300))
             }
