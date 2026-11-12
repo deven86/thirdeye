@@ -277,6 +277,7 @@ final class MonitorStore {
 
     private init() {
         address = UserDefaults.standard.string(forKey: Self.addressKey) ?? ""
+        isPaired = false
         // A key without an address (the address is lost when the app is reinstalled, the key is not) can't reach
         // anything: start over so the connect boxes show instead of a "Connecting…" that never ends.
         if keychain.contains(Self.tokenAccount) && address.isEmpty {
