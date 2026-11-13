@@ -551,7 +551,7 @@ final class MonitorStore {
     }
 }
 
-// MARK: - Connection self-test (0.22.0)
+// MARK: - Connection self-test (0.23.0)
 
 /// One link of the chain iPhone → Tailscale → PC monitor → prices → alerts.
 nonisolated struct MonitorCheck: Identifiable, Hashable, Sendable {

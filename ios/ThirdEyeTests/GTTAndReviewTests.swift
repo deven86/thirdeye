@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ThirdEye
 
-@Suite("GTT helper, size guard, settlement, weekly review (0.22)")
+@Suite("GTT helper, size guard, settlement, weekly review (0.23)")
 struct GTTAndReviewTests {
     private let bharti = Instrument(id: "NSE_EQ|INE397D01024", provider: .upstox, symbol: "BHARTIARTL", name: "Bharti Airtel", exchange: "NSE",
                                     segment: "NSE_EQ", kind: .equity, currency: "INR")

@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - GTT helper (0.22.0)
+// MARK: - GTT helper (0.23.0)
 //
 // "What to type in Upstox": for an open trade, the GTT orders that should exist for the shares held now — one OCO
 // (target + stop) per remaining take-profit and a stop-only order for the rest — beside the GTTs Upstox has, and the

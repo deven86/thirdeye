@@ -157,7 +157,7 @@ final class AppSettings {
         didSet { defaults.set(skinDim, forKey: Keys.skinDim) }
     }
 
-    /// Cards and rows as Liquid Glass over a soft backdrop, on every screen (0.22). A skin always uses glass.
+    /// Cards and rows as Liquid Glass over a soft backdrop, on every screen (0.23). A skin always uses glass.
     var glassLook: GlassLook {
         didSet { defaults.set(glassLook.rawValue, forKey: Keys.glassLook) }
     }

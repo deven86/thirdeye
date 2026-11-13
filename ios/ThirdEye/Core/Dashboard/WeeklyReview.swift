@@ -1,7 +1,7 @@
 import Foundation
 import UserNotifications
 
-// MARK: - Weekly review (0.22.0)
+// MARK: - Weekly review (0.23.0)
 //
 // One page every Friday evening, worked out in code (no AI call): what was bought and sold in the week, the result
 // after charges, which of the plan's rules held and which broke, and the one thing to fix next week.
