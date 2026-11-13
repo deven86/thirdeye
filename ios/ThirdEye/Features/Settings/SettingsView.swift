@@ -65,6 +65,8 @@ struct SettingsView: View {
 
             ProSettingsSection()
 
+            SteadyMixSettingsSection()
+
             Section("Markets") {
                 NavigationLink {
                     MarketDataSettingsView()

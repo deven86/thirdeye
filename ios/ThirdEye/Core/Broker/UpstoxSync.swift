@@ -103,6 +103,16 @@ final class UpstoxSync {
         replan(trades)
     }
 
+    /// Everything you hold at Upstox from the last check (empty before the first one). Read by the steady mix.
+    var positions: [BrokerPosition] { snapshot?.positions ?? [] }
+
+    /// Takes back an Ignore (the steady mix uses it for its two ETFs when it is switched off).
+    func unignore(_ id: String, trades: TradeStore) {
+        guard ignored.remove(id) != nil else { return }
+        UserDefaults.standard.set(Array(ignored), forKey: Self.ignoredKey)
+        replan(trades)
+    }
+
     func trackInvestment(_ p: BrokerPosition, trades: TradeStore, market: MarketStore) -> UUID? {
         guard p.averagePrice > 0, p.quantity > 0 else { error = "Upstox didn't send a price for \(p.symbol) — try again in a minute."; return nil }
         let instrument = market.index.instrument(id: p.instrumentKey) ?? UpstoxReconciler.fallbackInstrument(p)

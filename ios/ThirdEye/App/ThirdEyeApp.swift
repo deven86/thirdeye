@@ -24,6 +24,7 @@ struct ThirdEyeApp: App {
     @State private var dashboard = DashboardStore()
     @State private var movers = TopMoversStore()
     @State private var profile = UserProfile()
+    @State private var mix = MixStore()
 
     var body: some Scene {
         WindowGroup {
@@ -51,6 +52,7 @@ struct ThirdEyeApp: App {
             .environment(dashboard)
             .environment(movers)
             .environment(profile)
+            .environment(mix)
         }
     }
 }

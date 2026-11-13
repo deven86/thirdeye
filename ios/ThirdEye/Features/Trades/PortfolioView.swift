@@ -49,6 +49,8 @@ struct PortfolioView: View {
                     ForEach(sums, id: \.currency) { s in equityCard(s.currency) }
                     holdingsCard(sums.flatMap(\.holdings))
                 }
+                // Steady mix (shown only when Settings → Steady mix is on, real money only).
+                SteadyMixPortfolioCard(realMoney: mode == .real)
             }
             .padding()
         }

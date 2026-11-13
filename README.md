@@ -36,4 +36,5 @@ cd ios && xcodegen generate && open ThirdEye.xcodeproj
 - [ ] **Lock Screen live trade + widgets** — after alerts work (needs App Group + widget extension)
 - [x] **0.15 Extra Search** — optional second opinion (bull/bear/judge), stage disagreements, ± spread, India VIX size advice, track record; off by default (DECISIONS #54–59)
 - [x] **0.19 Pro mode** — tested safety rules behind one switch, off by default: charges on every plan, 1.5-ATR stop floor with one target at 2R, sizing by grade and market, India scans ranked by 12-month strength, true market line, shadow tracking, monthly investment list, steadier chart stages, close-only breaks (DECISIONS #60–69)
+- [x] **0.22 Steady mix** — a second strategy beside the stock list (gold ETF + liquid ETF, monthly check, 5-point band), tested first, code only, its own section and a Portfolio card; off by default (DECISIONS #81–85)
 - [ ] M8 Calibration + hardening
