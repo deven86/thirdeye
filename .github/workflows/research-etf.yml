@@ -1,0 +1,78 @@
+name: Research data (ETFs)
+
+# Linux-only, research branch only. Downloads public daily candles (split/dividend-adjusted) for NSE ETFs
+# (index, gold, silver, government bonds, liquid) so an asset-mix strategy can be tested before any app code
+# is written. Nothing here touches the app. Result is published to the research-data-etf branch.
+on:
+  push:
+    branches: [research/allweather]
+    paths: ['.github/workflows/research-etf.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download daily candles
+        run: |
+          pip install -q yfinance pandas
+          python3 - <<'PY'
+          import os, time, sys
+          import pandas as pd
+          import yfinance as yf
+
+          os.makedirs("out/adj", exist_ok=True); os.makedirs("out/raw", exist_ok=True)
+          names = {
+              "NIFTYBEES": "NIFTYBEES.NS", "JUNIORBEES": "JUNIORBEES.NS", "MID150BEES": "MID150BEES.NS",
+              "GOLDBEES": "GOLDBEES.NS", "SILVERBEES": "SILVERBEES.NS",
+              "LIQUIDBEES": "LIQUIDBEES.NS", "LIQUIDCASE": "LIQUIDCASE.NS", "LIQUIDIETF": "LIQUIDIETF.NS",
+              "LTGILTBEES": "LTGILTBEES.NS", "GILT5YBEES": "GILT5YBEES.NS", "SETF10GILT": "SETF10GILT.NS",
+              "EBBETF0431": "EBBETF0431.NS", "BBETF0432": "BBETF0432.NS",
+              "MON100": "MON100.NS", "MAFANG": "MAFANG.NS", "HNGSNGBEES": "HNGSNGBEES.NS",
+              "LOWVOLIETF": "LOWVOLIETF.NS", "ALPL30IETF": "ALPL30IETF.NS", "MOM30IETF": "MOM30IETF.NS",
+              "NV20BEES": "NV20BEES.NS", "BANKBEES": "BANKBEES.NS", "CPSEETF": "CPSEETF.NS",
+              "NIFTY50": "^NSEI", "INDIAVIX": "^INDIAVIX", "GOLD_USD": "GC=F", "USDINR": "INR=X",
+          }
+          report = []
+          def fetch(ticker, adjust):
+              for attempt in range(4):
+                  try:
+                      df = yf.download(ticker, start="2007-01-01", auto_adjust=adjust, progress=False, threads=False)
+                      if df is not None and len(df) > 0:
+                          if isinstance(df.columns, pd.MultiIndex):
+                              df.columns = [c[0] for c in df.columns]
+                          df = df.rename(columns=str.lower)[["open", "high", "low", "close", "volume"]].dropna(subset=["close"])
+                          df.index = pd.to_datetime(df.index).strftime("%Y-%m-%d")
+                          return df
+                  except Exception as e:
+                      print("  retry", ticker, type(e).__name__, str(e)[:120]); sys.stdout.flush()
+                  time.sleep(3 + 4 * attempt)
+              return None
+          for name, t in names.items():
+              a = fetch(t, True); time.sleep(0.4)
+              r = fetch(t, False); time.sleep(0.4)
+              if a is None:
+                  report.append((name, t, 0, "-", "-")); print(f"{name:12s} MISSING"); continue
+              a.to_csv(f"out/adj/{name}.csv", index_label="date", float_format="%.4f")
+              if r is not None: r.to_csv(f"out/raw/{name}.csv", index_label="date", float_format="%.4f")
+              report.append((name, t, len(a), a.index[0], a.index[-1]))
+              print(f"{name:12s} {t:16s} bars {len(a):5d}  {a.index[0]} -> {a.index[-1]}  last {a['close'].iloc[-1]:.2f}"); sys.stdout.flush()
+          with open("out/report.csv", "w") as f:
+              f.write("symbol,ticker,bars,first,last\n")
+              for x in report: f.write(",".join(map(str, x)) + "\n")
+          if sum(1 for x in report if x[2] >= 300) < 6: sys.exit("too few series downloaded")
+          PY
+      - name: Publish to the research-data-etf branch
+        run: |
+          tar -czf etf-daily.tgz -C out .
+          ls -la etf-daily.tgz
+          git init -q pub && cd pub
+          git config user.name "github-actions" && git config user.email "actions@github.com"
+          git checkout -q --orphan research-data-etf
+          cp ../etf-daily.tgz . && git add etf-daily.tgz
+          git commit -qm "ETF daily candles $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" research-data-etf
