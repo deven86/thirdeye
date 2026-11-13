@@ -58,10 +58,42 @@ final class DashboardStore {
             trades: trades, prices: priceMap, stops: sync.plan?.stops ?? [], mismatches: sync.plan?.mismatches.count ?? 0,
             lostUptrend: lost, market: settings.pro.invest ? watch.state.market : nil, upstoxLoggedIn: market.upstoxLoggedIn,
             monitorPaired: monitor.isPaired, monitorOnline: monitor.isOnline || monitor.lastStatusAt == nil,
-            listBuys: buys, listDue: due)
+            listBuys: buys, listDue: due, unsettled: sync.unsettled)
         items = DashboardBuilder.items(inputs)
         updatedAt = Date()
         await notifyNewUrgent(pcWatchesStops: monitor.isOnline)
+        await scheduleSettlementReminder(trades: trades, unsettled: sync.unsettled)
+    }
+
+    /// The morning after a buy: "the shares have settled — place or check the GTT". One reminder per settlement day,
+    /// at 09:20 IST on the next weekday, scheduled while the shares are still unsettled.
+    private func scheduleSettlementReminder(trades: [Trade], unsettled: [String: Double]) async {
+        let symbols = trades.filter { $0.mode == .real && $0.status == .open && !$0.isInvestment
+            && (unsettled[UpstoxReconciler.productKey($0.instrument.id)] ?? 0) > 1e-9 }.map(\.instrument.symbol).sorted()
+        guard !symbols.isEmpty, let when = Self.nextSettlementMorning() else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "✅ Shares settled — check the GTT stops"
+        content.body = "\(symbols.joined(separator: ", ")): bought on the last trading day. Open the trade in Third Eye → “GTT orders at Upstox” and make Upstox match before 09:30."
+        content.sound = .default
+        let id = "t1.settled.\(Self.today(when))"
+        let center = UNUserNotificationCenter.current()
+        let s = await center.notificationSettings()
+        guard s.authorizationStatus == .authorized || s.authorizationStatus == .provisional else { return }
+        try? await center.add(UNNotificationRequest(identifier: id, content: content,
+                                                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(60, when.timeIntervalSinceNow), repeats: false)))
+    }
+
+    /// 09:20 IST on the next weekday after `now` (exchange holidays are not known).
+    nonisolated static func nextSettlementMorning(_ now: Date = Date()) -> Date? {
+        let cal = MarketClock.ist
+        var day = cal.startOfDay(for: now)
+        for _ in 0..<5 {
+            guard let next = cal.date(byAdding: .day, value: 1, to: day) else { return nil }
+            day = next
+            let w = cal.component(.weekday, from: day)
+            if w != 1 && w != 7 { return cal.date(bySettingHour: 9, minute: 20, second: 0, of: day) }
+        }
+        return nil
     }
 
     /// One notification per urgent item per day (the PC already alerts a stop being hit while it is online),

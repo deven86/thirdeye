@@ -106,6 +106,19 @@ final class UpstoxSync {
     /// Everything you hold at Upstox from the last check (empty before the first one). Read by the steady mix.
     var positions: [BrokerPosition] { snapshot?.positions ?? [] }
 
+    /// What Upstox has for one product, for the GTT card: shares held, how many are not settled yet, its GTTs.
+    /// Nil before the first check.
+    func brokerState(for instrument: Instrument) -> GTTAdvisor.BrokerState? {
+        guard let snapshot, instrument.provider == .upstox else { return nil }
+        return GTTAdvisor.brokerState(snapshot, productKey: UpstoxReconciler.productKey(instrument.id), at: lastSync ?? Date())
+    }
+
+    /// Product key → shares not settled yet (bought today or on the last trading day).
+    var unsettled: [String: Double] {
+        guard let snapshot else { return [:] }
+        return GTTAdvisor.unsettled(snapshot)
+    }
+
     /// Takes back an Ignore (the steady mix uses it for its two ETFs when it is switched off).
     func unignore(_ id: String, trades: TradeStore) {
         guard ignored.remove(id) != nil else { return }

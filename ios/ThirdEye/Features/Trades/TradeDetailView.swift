@@ -166,6 +166,8 @@ struct TradeDetailView: View {
                 Text("The amount under each level is your result on the whole trade if price gets there: what you have already booked plus the shares still open\(t.status == .upcoming ? " (the planned quantity, from the middle of the entry zone)" : ""), after the fees recorded so far.")
             } }
 
+            GTTHelperSection(trade: t, price: price)
+
             if t.isInvestment {
                 EmptyView()
             } else if t.status == .open {

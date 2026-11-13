@@ -100,15 +100,37 @@ struct SkinArt: View {
 struct SkinBackdrop: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.palette) private var palette
+    @Environment(\.glassCards) private var glassCards
 
     var body: some View {
         if settings.skin != .none {
             SkinArt(skin: settings.skin, photoVersion: settings.skinPhotoVersion)
                 .overlay(Color.black.opacity(settings.skinDim))
                 .ignoresSafeArea()
+        } else if glassCards {
+            AmbientBackdrop()
         } else {
             palette.background.ignoresSafeArea()
         }
+    }
+}
+
+/// Behind glass when no skin is on: the theme's background with soft colour, so clear glass has something to bend.
+/// Follows the theme and light/dark; in red-alert mode the palette makes it red.
+struct AmbientBackdrop: View {
+    @Environment(\.palette) private var palette
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let bg = palette.background
+        let k = scheme == .dark ? 1.0 : 0.75
+        let violet = Color(hex: 0x7C6CF0), amber = Color(hex: 0xF2A65A)
+        MeshGradient(width: 3, height: 3,
+                     points: [[0, 0], [0.5, 0], [1, 0], [0, 0.45], [0.55, 0.5], [1, 0.4], [0, 1], [0.5, 1], [1, 1]],
+                     colors: [bg.mix(with: palette.accent, by: 0.42 * k), bg.mix(with: violet, by: 0.22 * k), bg.mix(with: palette.accent, by: 0.12 * k),
+                              bg.mix(with: palette.up, by: 0.20 * k), bg.mix(with: palette.accent, by: 0.10 * k), bg.mix(with: violet, by: 0.34 * k),
+                              bg.mix(with: violet, by: 0.14 * k), bg.mix(with: amber, by: 0.22 * k), bg.mix(with: palette.accent, by: 0.36 * k)])
+            .ignoresSafeArea()
     }
 }
 
@@ -122,9 +144,10 @@ extension View {
 
 private struct SkinScreenModifier: ViewModifier {
     @Environment(\.skinActive) private var skinActive
+    @Environment(\.glassCards) private var glassCards
 
     func body(content: Content) -> some View {
-        if skinActive {
+        if skinActive || glassCards {
             content
                 .scrollContentBackground(.hidden)
                 .background { SkinBackdrop() }
@@ -136,9 +159,10 @@ private struct SkinScreenModifier: ViewModifier {
 
 private struct SkinRowsModifier: ViewModifier {
     @Environment(\.skinActive) private var skinActive
+    @Environment(\.glassCards) private var glassCards
 
     func body(content: Content) -> some View {
-        if skinActive {
+        if skinActive || glassCards {
             content.listRowBackground(SkinRowGlass())
         } else {
             content
@@ -150,11 +174,13 @@ private struct SkinRowsModifier: ViewModifier {
 /// (one continuous pane per row, no seams); cards and buttons use Liquid Glass itself.
 struct SkinRowGlass: View {
     @Environment(\.glassAllowed) private var glassAllowed
+    @Environment(\.glassClear) private var glassClear
 
     var body: some View {
         if glassAllowed {
-            Rectangle().fill(.ultraThinMaterial)
-                .overlay(Color.white.opacity(0.06))
+            // Clear look: a thinner pane, so the backdrop shows through the rows as it does through the cards.
+            Rectangle().fill(.ultraThinMaterial).opacity(glassClear ? 0.55 : 1)
+                .overlay(Color.white.opacity(glassClear ? 0.10 : 0.06))
         } else {
             Rectangle().fill(Color(UIColor.secondarySystemBackground))
         }

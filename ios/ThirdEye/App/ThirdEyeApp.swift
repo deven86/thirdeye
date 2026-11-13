@@ -124,6 +124,7 @@ struct RootView: View {
         .onChange(of: market.hasTwelveDataKey) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .task {
             await InvestmentWatchStore.scheduleMonthly(settings.pro.invest)
+            await WeeklyReviewReminder.schedule()
             await monitor.refreshAll(trades: trades.trades, market: market)
             WidgetPublisher.publish(trades: trades.trades, monitor: monitor, force: true)
         }

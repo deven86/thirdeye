@@ -30,6 +30,7 @@ final class AppSettings {
         static let autoImportUpstox = "settings.autoImportUpstox"
         static let skin = "settings.skin"
         static let skinDim = "settings.skinDim"
+        static let glassLook = "settings.glassLook"
         static let skinPhotoVersion = "settings.skinPhotoVersion"
         static let extraSearchEnabled = "settings.extraSearch.enabled"
         static let extraSuggestPercent = "settings.extraSearch.suggestPercent"
@@ -154,6 +155,11 @@ final class AppSettings {
     /// 0 … 0.7 black over the wallpaper.
     var skinDim: Double {
         didSet { defaults.set(skinDim, forKey: Keys.skinDim) }
+    }
+
+    /// Cards and rows as Liquid Glass over a soft backdrop, on every screen (0.22). A skin always uses glass.
+    var glassLook: GlassLook {
+        didSet { defaults.set(glassLook.rawValue, forKey: Keys.glassLook) }
     }
 
     /// Bumped when the user picks a new photo, so cached images refresh.
@@ -291,6 +297,7 @@ final class AppSettings {
         autoImportUpstox = defaults.object(forKey: Keys.autoImportUpstox) as? Bool ?? true
         skin = Skin(rawValue: defaults.string(forKey: Keys.skin) ?? "") ?? .none
         skinDim = defaults.object(forKey: Keys.skinDim) as? Double ?? 0.25
+        glassLook = defaults.string(forKey: Keys.glassLook).flatMap(GlassLook.init(rawValue:)) ?? .clear
         skinPhotoVersion = defaults.integer(forKey: Keys.skinPhotoVersion)
         extraSearchEnabled = defaults.object(forKey: Keys.extraSearchEnabled) as? Bool ?? false
         extraSuggestPercent = defaults.object(forKey: Keys.extraSuggestPercent) as? Double ?? 10

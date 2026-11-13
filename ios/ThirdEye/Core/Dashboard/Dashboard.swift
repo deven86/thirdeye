@@ -40,6 +40,8 @@ nonisolated enum DashboardBuilder {
         /// BUY labels on the latest investment list (places free and not held).
         var listBuys: [String] = []
         var listDue = false
+        /// Product key → shares not settled yet (bought today or on the last trading day).
+        var unsettled: [String: Double] = [:]
         var now = Date()
     }
 
@@ -104,6 +106,12 @@ nonisolated enum DashboardBuilder {
                                     detail: "Price \(FeatureEngine.plain(p)), stop \(FeatureEngine.plain(t.stopLoss)). Make sure the Upstox stop is in place; don't move it lower.",
                                     systemImage: "exclamationmark.triangle.fill", link: .trade(t.id)))
             }
+        }
+        for t in openSwing {
+            guard let n = i.unsettled[UpstoxReconciler.productKey(t.instrument.id)], n > 1e-9 else { continue }
+            out.append(DashItem(id: "t1.\(t.id)", level: .important, title: "\(t.instrument.symbol): \(GTTAdvisor.q(n)) shares settle next trading day",
+                                detail: "Bought today or on the last trading day. A GTT may not sell them until they reach your demat account — watch the stop yourself today and check the GTT tomorrow morning.",
+                                systemImage: "clock.badge.exclamationmark", link: .trade(t.id)))
         }
         if i.mismatches > 0 {
             out.append(DashItem(id: "qty", level: .important, title: "\(i.mismatches) quantity difference\(i.mismatches == 1 ? "" : "s") with Upstox",

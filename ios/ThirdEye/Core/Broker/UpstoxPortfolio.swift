@@ -26,6 +26,8 @@ nonisolated struct BrokerPosition: Hashable, Sendable, Identifiable {
     var pnl: Double?
     var product: String?
     var source: String          // position / holding
+    /// Holdings only: shares bought on the last trading day that have not reached the demat account yet (T1).
+    var t1Quantity: Double = 0
 }
 
 nonisolated struct BrokerStop: Hashable, Sendable {
@@ -37,6 +39,18 @@ nonisolated struct BrokerStop: Hashable, Sendable {
 }
 
 /// A buy/sell order waiting at Upstox (placed, scheduled for the next session, or open) — not a stop-loss.
+/// One GTT order at Upstox with every live leg: a stop, a target, or both (OCO).
+nonisolated struct BrokerGTT: Hashable, Sendable, Identifiable {
+    var id: String
+    var instrumentKey: String
+    var isBuy: Bool
+    var quantity: Double
+    var stop: Double?
+    var target: Double?
+
+    var kindText: String { stop != nil && target != nil ? "OCO" : stop != nil ? "Stop only" : "Target only" }
+}
+
 nonisolated struct BrokerOrder: Hashable, Sendable, Identifiable {
     var id: String
     var instrumentKey: String
@@ -61,6 +75,7 @@ nonisolated struct BrokerSnapshot: Sendable {
     var warnings: [String]
     var orders: [BrokerOrder] = []
     var funds: BrokerFunds? = nil
+    var gtts: [BrokerGTT] = []
 }
 
 nonisolated enum UpstoxPortfolioError: LocalizedError {
@@ -138,12 +153,16 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
             stops += Self.parseStopOrders(all)
             orders = Self.parsePendingOrders(all)
         } catch { warnings.append("Orders: \(error.localizedDescription)") }
-        do { stops += Self.parseGTT(try await get("/v3/order/gtt")) }
-        catch { warnings.append("GTT orders: \(error.localizedDescription)") }
+        var gtts: [BrokerGTT] = []
+        do {
+            let g = try await get("/v3/order/gtt")
+            stops += Self.parseGTT(g)
+            gtts = Self.parseGTTOrders(g)
+        } catch { warnings.append("GTT orders: \(error.localizedDescription)") }
         // Upstox doesn't serve funds between midnight and 5:30 AM: no warning for that.
         let funds = try? Self.parseFunds(await get("/v2/user/get-funds-and-margin", query: ["segment": "SEC"]))
         return BrokerSnapshot(fills: fills.values.sorted { $0.date < $1.date }, positions: positions, stops: stops, warnings: warnings,
-                              orders: orders, funds: funds)
+                              orders: orders, funds: funds, gtts: gtts)
     }
 
     // MARK: Parsing (tolerant: Upstox uses both trading_symbol and tradingsymbol)
@@ -225,11 +244,15 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
 
     static func parseHoldings(_ data: Any) -> [BrokerPosition] {
         rows(data).compactMap { r in
-            guard let key = str(r, "instrument_token", "instrument_key"), let q = num(r["quantity"]), q > 0 else { return nil }
+            // Shares bought on the last trading day sit in t1_quantity until they settle (Upstox shows "Qty 0 · T1 17").
+            let t1 = max(0, num(r["t1_quantity"]) ?? 0)
+            guard let key = str(r, "instrument_token", "instrument_key") else { return nil }
+            let q = max(0, num(r["quantity"]) ?? 0) + t1
+            guard q > 0 else { return nil }
             return BrokerPosition(instrumentKey: key, symbol: str(r, "trading_symbol", "tradingsymbol") ?? key, exchange: str(r, "exchange") ?? "",
                                   quantity: q, averagePrice: ["average_price", "last_price", "close_price"].lazy.compactMap { num(r[$0]) }.first { $0 > 0 } ?? 0,
                                   lastPrice: num(r["last_price"]),
-                                  pnl: num(r["pnl"]), product: "D", source: "holding")
+                                  pnl: num(r["pnl"]), product: "D", source: "holding", t1Quantity: t1)
         }
     }
 
@@ -275,14 +298,53 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
         return rows(data).compactMap { r in
             if let top = str(r, "status")?.lowercased(), !["active", "scheduled", "pending"].contains(top) { return nil }
             guard let key = str(r, "instrument_token", "instrument_key"),
-                  let rules = r["rules"] as? [[String: Any]],
-                  let sl = rules.first(where: { ($0["strategy"] as? String)?.uppercased() == "STOPLOSS" }),
+                  let rules = r["rules"] as? [[String: Any]] else { return nil }
+            let topSide = (str(r, "transaction_type") ?? "").uppercased()
+            // A stop leg, or a single-leg GTT that fires on the losing side (sell below / buy above).
+            guard let sl = rules.first(where: { ($0["strategy"] as? String)?.uppercased() == "STOPLOSS" })
+                    ?? rules.first(where: { gttRole($0, topSide: topSide) == "stop" }),
                   let trig = num(sl["trigger_price"]), trig > 0 else { return nil }
             if let legStatus = (sl["status"] as? String)?.lowercased(), !liveGTTLeg.contains(legStatus) { return nil }
             if let id = str(r, "gtt_order_id"), !seen.insert(id).inserted { return nil }
             let side = (sl["transaction_type"] as? String) ?? str(r, "transaction_type") ?? ""
             return BrokerStop(instrumentKey: key, isBuy: side.uppercased() == "BUY",
                               trigger: trig, quantity: num(r["quantity"]) ?? 0, kind: "GTT")
+        }
+    }
+
+    /// What one GTT rule does: "stop", "target" or nil (an entry order, or unknown).
+    /// A single-leg GTT has one rule with strategy ENTRY and a trigger side: selling BELOW is a stop, selling ABOVE a target.
+    static func gttRole(_ rule: [String: Any], topSide: String) -> String? {
+        let strategy = (rule["strategy"] as? String)?.uppercased() ?? ""
+        if strategy == "STOPLOSS" { return "stop" }
+        if strategy == "TARGET" { return "target" }
+        guard strategy == "ENTRY" else { return nil }
+        let side = ((rule["transaction_type"] as? String) ?? topSide).uppercased()
+        switch ((rule["trigger_type"] as? String)?.uppercased() ?? "", side) {
+        case ("BELOW", "SELL"), ("ABOVE", "BUY"): return "stop"
+        case ("ABOVE", "SELL"), ("BELOW", "BUY"): return "target"
+        default: return nil
+        }
+    }
+
+    /// Every live GTT with its stop and target legs, for the "what should be at Upstox" card.
+    static func parseGTTOrders(_ data: Any) -> [BrokerGTT] {
+        var seen = Set<String>()
+        return rows(data).compactMap { r in
+            if let top = str(r, "status")?.lowercased(), !["active", "scheduled", "pending"].contains(top) { return nil }
+            guard let key = str(r, "instrument_token", "instrument_key"), let rules = r["rules"] as? [[String: Any]] else { return nil }
+            let topSide = (str(r, "transaction_type") ?? "").uppercased()
+            var stop: Double?, target: Double?, side = topSide
+            for rule in rules {
+                if let st = (rule["status"] as? String)?.lowercased(), !liveGTTLeg.contains(st) { continue }
+                guard let trig = num(rule["trigger_price"]), trig > 0, let role = gttRole(rule, topSide: topSide) else { continue }
+                if role == "stop" { stop = trig } else { target = trig }
+                if let s = rule["transaction_type"] as? String { side = s.uppercased() }
+            }
+            guard stop != nil || target != nil else { return nil }
+            let id = str(r, "gtt_order_id") ?? UUID().uuidString
+            guard seen.insert(id).inserted else { return nil }
+            return BrokerGTT(id: id, instrumentKey: key, isBuy: side == "BUY", quantity: num(r["quantity"]) ?? 0, stop: stop, target: target)
         }
     }
 

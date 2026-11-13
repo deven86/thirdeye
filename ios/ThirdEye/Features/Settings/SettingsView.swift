@@ -148,6 +148,11 @@ struct SettingsView: View {
                         Label("Skin (wallpaper + glass)", systemImage: "photo.artframe")
                     }
                 }
+                Picker(selection: $settings.glassLook) {
+                    ForEach(GlassLook.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Label("Glass", systemImage: "square.on.square.intersection.dashed")
+                }
                 Toggle(isOn: $settings.colorBlindSafe) {
                     Label("Colour-blind-safe up/down", systemImage: "eye")
                 }

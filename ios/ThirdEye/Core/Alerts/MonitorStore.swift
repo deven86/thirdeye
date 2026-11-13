@@ -550,3 +550,155 @@ final class MonitorStore {
         await refreshStatus()
     }
 }
+
+// MARK: - Connection self-test (0.22.0)
+
+/// One link of the chain iPhone → Tailscale → PC monitor → prices → alerts.
+nonisolated struct MonitorCheck: Identifiable, Hashable, Sendable {
+    nonisolated enum State: Sendable { case ok, failed, warning, skipped }
+    var id: Int
+    var title: String
+    var state: State
+    var detail: String
+    /// What to do when it failed.
+    var fix: String?
+}
+
+extension MonitorStore {
+    /// Runs the checks in order; after the first failure the rest are marked "not checked".
+    func selfTest(typedAddress: String? = nil) async -> [MonitorCheck] {
+        var out: [MonitorCheck] = []
+        var stopped = false
+        func add(_ title: String, _ state: MonitorCheck.State, _ detail: String, fix: String? = nil) {
+            out.append(MonitorCheck(id: out.count + 1, title: title, state: stopped ? .skipped : state,
+                                    detail: stopped ? "Not checked — fix the step above first." : detail, fix: stopped ? nil : fix))
+            if state == .failed { stopped = true }
+        }
+        let target = address.isEmpty ? Self.normalize(typedAddress ?? "") : address
+        let token = try? keychain.get(Self.tokenAccount)
+
+        // 1. Address
+        if target.isEmpty {
+            add("PC address", .failed, "No PC address on this iPhone.",
+                fix: "On the PC, in C:\\ThirdEye, run  .\\thirdeye-monitor pair  (PowerShell as administrator) and type the address it shows into the box above, then run the test again.")
+        } else {
+            add("PC address", .ok, Self.isTailscaleIP(target) ? "\(target) (Tailscale IP, port 8788)" : "\(target) (Tailscale name, HTTPS)")
+        }
+
+        // 2. Reach the PC  3. The monitor answers
+        var reached = false
+        if !stopped, let url = Self.url(target, "/healthz") {
+            var req = URLRequest(url: url, timeoutInterval: 8)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            do {
+                let (data, response) = try await URLSession.shared.data(for: req)
+                reached = true
+                add("iPhone reaches the PC", .ok, "The PC answered over Tailscale.")
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                if code == 200, String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == "ok" {
+                    add("Third Eye monitor is running", .ok, "The monitor answered “ok”.")
+                } else {
+                    add("Third Eye monitor is running", .failed, "Something answered at this address (HTTP \(code)), but not the Third Eye monitor.",
+                        fix: "On the PC run  .\\thirdeye-monitor install  again (PowerShell as administrator, in C:\\ThirdEye) so Tailscale publishes the monitor.")
+                }
+            } catch {
+                let e = error as? URLError
+                var why = "", fix = ""
+                switch e?.code {
+                case .cannotFindHost, .dnsLookupFailed:
+                    (why, fix) = ("The name “\(target)” can't be found.",
+                                  "Turn Tailscale ON on this iPhone (same account as the PC). If it is on, use the PC's 100.x.y.z address instead of the name — .\\thirdeye-monitor pair  prints it.")
+                case .notConnectedToInternet:
+                    (why, fix) = ("This iPhone is offline.", "Connect to Wi-Fi or mobile data, turn Tailscale on, then test again.")
+                case .timedOut, .cannotConnectToHost, .networkConnectionLost:
+                    (why, fix) = ("No answer from the PC.",
+                                  "Check, in this order: Tailscale is ON on this iPhone; the PC is awake and Tailscale shows “Connected” there, on the same account; on the PC  .\\thirdeye-monitor status  works — if not, run  .\\thirdeye-monitor install.")
+                case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+                     .serverCertificateHasUnknownRoot, .appTransportSecurityRequiresSecureConnection:
+                    (why, fix) = ("The secure connection to the name failed (HTTPS is not set up for your Tailscale network).",
+                                  "Connect with the PC's 100.x.y.z address instead of the name, or run  .\\thirdeye-monitor install  on the PC and open the link it shows to allow HTTPS.")
+                default:
+                    (why, fix) = (e?.localizedDescription ?? error.localizedDescription,
+                                  "Check Tailscale on both devices and that the PC is awake, then test again.")
+                }
+                add("iPhone reaches the PC", .failed, why, fix: fix)
+            }
+        } else if !stopped {
+            add("iPhone reaches the PC", .failed, "“\(target)” is not a usable address.", fix: "Type the name or the 100.x.y.z address exactly as  .\\thirdeye-monitor pair  prints it.")
+        }
+        if stopped && out.count < 3 {
+            if out.count < 2 { add("iPhone reaches the PC", .skipped, "") }
+            add("Third Eye monitor is running", .skipped, "")
+        }
+
+        // 4. Pairing key
+        var status: MonitorStatus?
+        if !stopped, reached {
+            if let token, !address.isEmpty, let url = Self.url(target, "/v1/status") {
+                var req = URLRequest(url: url, timeoutInterval: 10)
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                do {
+                    let (data, response) = try await URLSession.shared.data(for: req)
+                    let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                    if code == 200, let s = try? Self.decoder.decode(MonitorStatus.self, from: data) {
+                        status = s
+                        add("The PC knows this iPhone", .ok, "The pairing key was accepted.")
+                    } else if code == 401 || code == 403 {
+                        add("The PC knows this iPhone", .failed, "The PC refused this iPhone's key (it was paired with another install, or the PC's data was reset).",
+                            fix: "Tap “Disconnect this iPhone”, run  .\\thirdeye-monitor pair  on the PC, and connect with the new 6-digit code.")
+                    } else {
+                        add("The PC knows this iPhone", .failed, "The PC answered \(code).", fix: "Update the monitor on the PC to the latest version, then pair again.")
+                    }
+                } catch {
+                    add("The PC knows this iPhone", .failed, error.localizedDescription, fix: "Run the test again; if it repeats, pair again with a new code.")
+                }
+            } else {
+                add("The PC knows this iPhone", .failed, "This iPhone is not paired yet.",
+                    fix: "The PC is reachable. Run  .\\thirdeye-monitor pair  on the PC and enter the 6-digit code above within the time it shows.")
+            }
+        } else {
+            add("The PC knows this iPhone", .skipped, "")
+        }
+
+        // 5. Version and price loop  6. Prices  7. Alerts
+        if let s = status, !stopped {
+            let fresh = s.now.timeIntervalSince(s.lastLoopAt) < 15 * 60
+            let current = s.features?.contains("holdings") == true
+            if !fresh {
+                add("Monitor is checking prices", .failed, "Version \(s.version). Its last price check was \(Int(s.now.timeIntervalSince(s.lastLoopAt) / 60)) minutes ago.",
+                    fix: "Restart it on the PC:  .\\thirdeye-monitor install  (PowerShell as administrator).")
+            } else {
+                add("Monitor is checking prices", current ? .ok : .warning,
+                    "Version \(s.version), watching \(s.watching) trade\(s.watching == 1 ? "" : "s"), last check under 15 minutes ago."
+                        + (current ? "" : " An older version: it has no daily investment check."),
+                    fix: current ? nil : "Update the monitor (docs → Updating the monitor) to 0.11 or later.")
+            }
+            let bad = s.providers.filter { $0.value.localizedCaseInsensitiveContains("login needed") || $0.value.localizedCaseInsensitiveContains("no key")
+                || $0.value.localizedCaseInsensitiveContains("error") || $0.value.localizedCaseInsensitiveContains("fail") }
+            if bad.isEmpty {
+                add("The PC can read prices", .ok, s.providers.isEmpty ? "No price source in use yet (no trades to watch)."
+                    : s.providers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: " · "))
+            } else {
+                add("The PC can read prices", .warning, bad.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }.joined(separator: " · "),
+                    fix: "Log in to Upstox in Third Eye today (Settings → Market data); the app passes the login to the PC by itself.")
+            }
+            await refreshNotificationPermission()
+            if notificationsAllowed == false {
+                add("Alerts can reach this iPhone", .failed, "Notifications are off for Third Eye.", fix: "iPhone Settings → Third Eye → Notifications → Allow.")
+            } else if let e = pushRegistrationError {
+                add("Alerts can reach this iPhone", .failed, "iOS gave no push address: \(e)", fix: "Install the latest TestFlight build and open it once while online.")
+            } else if s.apns != "ready" {
+                add("Alerts can reach this iPhone", .warning, "Apple push on the PC: \(s.apns).",
+                    fix: s.apns.contains("no key") ? "Put the AuthKey_….p8 file next to thirdeye-monitor.exe on the PC (see the alerts guide)." : "Open Third Eye once while connected, then tap “Send a test alert”.")
+            } else {
+                add("Alerts can reach this iPhone", .ok, "Notifications allowed and Apple push ready (\(s.devices) device\(s.devices == 1 ? "" : "s")). Tap “Send a test alert” to see one arrive.")
+            }
+        } else {
+            add("Monitor is checking prices", .skipped, "")
+            add("The PC can read prices", .skipped, "")
+            add("Alerts can reach this iPhone", .skipped, "")
+        }
+        return out
+    }
+}
+

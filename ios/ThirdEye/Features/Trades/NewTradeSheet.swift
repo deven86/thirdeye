@@ -41,6 +41,7 @@ struct NewTradeSheet: View {
     @State private var quantity = ""
     @State private var stages = 5
     @State private var notes = ""
+    @State private var confirmSmall = false
     @State private var correlations: [String: Double] = [:]
     @State private var overrideGuard = false
 
@@ -75,6 +76,24 @@ struct NewTradeSheet: View {
     }
 
     private var mode: TradeMode { settings.paperMode ? .paper : .real }
+
+    /// Minimum-size guard: charges above 10% of the money at risk (Indian cash shares, where the charges are known).
+    private var sizeWarning: SizeGuard.Warning? {
+        guard let p = preview, let q = num(quantity), q > 0, p.issues.isEmpty else { return nil }
+        return SizeGuard.check(instrument, entry: p.entryMid, stop: p.stopLoss, quantity: q)
+    }
+
+    private func sizeText(_ w: SizeGuard.Warning) -> String {
+        let share = Int((w.share * 100).rounded())
+        let limit = Int(SizeGuard.limit * 100)
+        var s = "Charges of about \(money(w.charges, currency)) are \(share)% of the \(money(w.riskMoney, currency)) you risk with \(GTTAdvisor.q(w.quantity)) share\(w.quantity == 1 ? "" : "s"). Above \(limit)% the charges eat the edge."
+        if let q = w.minimumQuantity, let v = w.minimumValue {
+            s += " Smallest size that makes sense at this stop: \(Int(q)) shares (about \(money(v, currency)))."
+        } else {
+            s += " At this stop distance no size brings them under \(limit)% — the stop is too close for a delivery trade."
+        }
+        return s
+    }
 
     private var guardChecks: [RiskGuard.Check] {
         var out = [RiskGuard.weeklyCheck(store.trades, mode: mode, limitR: settings.weeklyLossLimitR, now: Date())]
@@ -222,6 +241,18 @@ struct NewTradeSheet: View {
                 } header: {
                     Text("Risk guard")
                 }
+                if let w = sizeWarning {
+                    Section {
+                        Label(sizeText(w), systemImage: "scalemass").font(.callout).foregroundStyle(palette.warning)
+                        if let q = w.minimumQuantity {
+                            Button("Use \(Int(q)) shares") { quantity = String(Int(q)) }
+                        }
+                    } header: {
+                        Text("Size check")
+                    } footer: {
+                        Text("Fixed charges are about ₹70 for a buy and a sell whatever the size, so they weigh most on one or two shares. Check that the larger size still fits the risk you chose above.")
+                    }
+                }
                 Section("Notes") {
                     TextField("Why you are taking it", text: $notes, axis: .vertical)
                 }
@@ -237,10 +268,21 @@ struct NewTradeSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                    Button("Save") {
+                        if sizeWarning != nil, !settings.paperMode { confirmSmall = true } else { save() }
+                    }
                         .disabled(preview == nil || !(preview?.issues.isEmpty ?? false) || (num(quantity) ?? 0) <= 0
                                   || (guardSaysStop && !overrideGuard))
                 }
+            }
+            .confirmationDialog("This trade is too small for its charges", isPresented: $confirmSmall, titleVisibility: .visible) {
+                if let q = sizeWarning?.minimumQuantity {
+                    Button("Use \(Int(q)) shares") { quantity = String(Int(q)) }
+                }
+                Button("Save it anyway") { save() }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(sizeWarning.map(sizeText) ?? "")
             }
             .onAppear(perform: prefill)
             .task { await measureCorrelations() }

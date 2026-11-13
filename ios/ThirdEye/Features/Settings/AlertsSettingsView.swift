@@ -14,6 +14,8 @@ struct AlertsSettingsView: View {
     @State private var working = false
     @State private var message: String?
     @State private var messageIsError = false
+    @State private var checks: [MonitorCheck] = []
+    @State private var testing = false
 
     private static let guideURL = URL(string: "https://github.com/deven86/thirdeye/blob/main/docs/ALERTS.md")!
 
@@ -21,6 +23,7 @@ struct AlertsSettingsView: View {
         List { Group {
             statusSection
             if !monitor.isPaired { pairSection }
+            selfTestSection
             notificationsSection
             if monitor.isPaired { actionsSection }
             if let rows = monitor.status?.trades, !rows.isEmpty { watchingSection(rows) }
@@ -110,6 +113,62 @@ struct AlertsSettingsView: View {
             Text("Connect your PC")
         } footer: {
             Text("On the PC, in the C:\\ThirdEye folder, `thirdeye-monitor pair` shows both (in PowerShell type `.\\thirdeye-monitor pair`). Tailscale must be on, on this iPhone and the PC. If the name can't be found, type the PC's Tailscale IP (100.…) instead.")
+        }
+    }
+
+    /// The chain iPhone → Tailscale → PC monitor → prices → alerts, checked link by link.
+    private var selfTestSection: some View {
+        Section {
+            Button {
+                Task {
+                    testing = true
+                    checks = await monitor.selfTest(typedAddress: address)
+                    testing = false
+                    await monitor.refreshStatus()
+                }
+            } label: {
+                Label(testing ? "Testing…" : "Test the connection", systemImage: "stethoscope")
+            }
+            .disabled(testing)
+            ForEach(checks) { c in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: icon(c.state)).foregroundStyle(color(c.state)).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(c.id). \(c.title)").font(.callout.weight(.semibold))
+                            .foregroundStyle(c.state == .skipped ? palette.textSecondary : palette.textPrimary)
+                        Text(c.detail).font(.caption).foregroundStyle(palette.textSecondary)
+                        if let fix = c.fix {
+                            Text(fix).font(.caption.weight(.medium)).foregroundStyle(c.state == .failed ? palette.down : palette.warning)
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Connection test")
+        } footer: {
+            Text(checks.isEmpty
+                 ? "Checks each link in order — the address, reaching the PC over Tailscale, the monitor, the pairing key, the price checks and the alerts — and shows the first one that fails with what to do."
+                 : (checks.contains { $0.state == .failed } ? "Fix the red step, then test again. The steps after it are checked once it passes."
+                    : "Every link works." + (checks.contains { $0.state == .warning } ? " The orange notes are worth fixing but do not stop alerts from the PC." : "")))
+        }
+    }
+
+    private func icon(_ s: MonitorCheck.State) -> String {
+        switch s {
+        case .ok: "checkmark.circle.fill"
+        case .failed: "xmark.octagon.fill"
+        case .warning: "exclamationmark.triangle.fill"
+        case .skipped: "circle.dashed"
+        }
+    }
+
+    private func color(_ s: MonitorCheck.State) -> Color {
+        switch s {
+        case .ok: palette.up
+        case .failed: palette.down
+        case .warning: palette.warning
+        case .skipped: palette.textSecondary
         }
     }
 

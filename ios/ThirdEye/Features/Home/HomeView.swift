@@ -75,6 +75,7 @@ struct HomeView: View {
                 pendingCard
                 risksCard
                 achievementsCard
+                weeklyCard
                 moversCard
                 hotAndAnalyses
             }
@@ -350,6 +351,29 @@ struct HomeView: View {
             }
             .dataCard()
         }
+    }
+
+    // MARK: Weekly review
+
+    private var weeklyCard: some View {
+        let r = WeeklyReview.build(trades: trades.trades, stops: upstoxSync.plan?.stops ?? [])
+        return NavigationLink { WeeklyReviewView() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "list.clipboard.fill").font(.title2).foregroundStyle(r.broken.isEmpty ? palette.up : palette.warning)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Weekly review").font(.headline).foregroundStyle(palette.textPrimary)
+                    Text("This week \(money(r.result, "INR", signed: true)) after charges · \(r.followed.count) rules held, \(r.broken.count) broke")
+                        .font(.caption).foregroundStyle(palette.textSecondary)
+                    if let one = r.oneThing, one.state == .broken {
+                        Text("Fix: \(one.title)").font(.caption.weight(.semibold)).foregroundStyle(palette.down)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(palette.textSecondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .dataCard()
     }
 
     // MARK: Top movers

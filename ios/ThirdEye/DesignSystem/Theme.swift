@@ -191,7 +191,10 @@ struct ThemeHost<Content: View>: View {
                 palette.background = (settings.theme.colorScheme ?? systemScheme) == .dark ? Color(hex: 0x2A1416) : Color(hex: 0xFBE9E8)
             }
         }
+        let glassOn = settings.theme.allowsGlass && !reduceTransparency
         return content
+            .environment(\.glassCards, glassOn && (skin || settings.glassLook != .off))
+            .environment(\.glassClear, settings.glassLook == .clear)
             .environment(\.redAlert, red)
             .environment(\.palette, palette)
             .environment(\.skinActive, skin)

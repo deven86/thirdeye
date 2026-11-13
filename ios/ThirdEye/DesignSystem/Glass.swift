@@ -5,6 +5,32 @@ import SwiftUI
 //  • Custom glass only on floating controls — never behind numbers, tables or candles.
 //  • When Reduce Transparency is on, or the High Contrast theme is selected, fall back to solid surfaces.
 
+/// How much of the app is glass (Settings → Appearance).
+enum GlassLook: String, CaseIterable, Identifiable {
+    /// Solid cards; glass only on bars and floating controls.
+    case off
+    /// Liquid Glass cards with the frosted (regular) material.
+    case frosted
+    /// Liquid Glass cards with the clear material: the backdrop shows through.
+    case clear
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: "Off (solid cards)"
+        case .frosted: "Frosted glass"
+        case .clear: "Clear glass"
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Cards and rows are Liquid Glass (a skin is on, or Settings → Glass is not Off).
+    @Entry var glassCards: Bool = false
+    /// Use the clear glass material instead of the frosted one.
+    @Entry var glassClear: Bool = false
+}
+
 extension View {
     /// Glass for a floating control, with a solid fallback.
     func floatingGlass<S: Shape>(in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
@@ -44,17 +70,17 @@ private struct FloatingGlassModifier<S: Shape>: ViewModifier {
 
 private struct DataCardModifier: ViewModifier {
     @Environment(\.palette) private var palette
-    @Environment(\.skinActive) private var skinActive
-    @Environment(\.glassAllowed) private var glassAllowed
+    @Environment(\.glassCards) private var glassCards
+    @Environment(\.glassClear) private var glassClear
     let padding: CGFloat
 
     func body(content: Content) -> some View {
-        if skinActive && glassAllowed {
-            // Skin on: the card is Liquid Glass over the wallpaper.
+        if glassCards {
+            // The card is Liquid Glass over the wallpaper or the soft backdrop.
             content
                 .padding(padding)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .glassEffect(glassClear ? .clear : .regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         } else {
             solid(content)
         }

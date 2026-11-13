@@ -4,6 +4,7 @@ import SwiftUI
 /// days left; the stop → next-target bar; stop, entry and target with the whole-trade result at each.
 struct DashTradeCard: View {
     @Environment(\.palette) private var palette
+    @Environment(\.glassCards) private var glassCards
     let trade: Trade
     let price: Double?
     /// HOLD / SELL for an investment, from the list and the daily check.
@@ -29,7 +30,7 @@ struct DashTradeCard: View {
             if t.isInvestment { investmentBody } else { planBody }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface.opacity(0.9)))
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surface.opacity(glassCards ? 0.22 : 0.9)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(stateColor.opacity(0.35), lineWidth: 1))
     }
 
