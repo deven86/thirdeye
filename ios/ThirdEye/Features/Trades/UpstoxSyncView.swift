@@ -154,18 +154,30 @@ struct UpstoxSyncView: View {
                 if !plan.mismatches.isEmpty {
                     Section {
                         ForEach(plan.mismatches) { m in
-                            Button { openTrade = m.tradeID } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(m.name).font(.callout.weight(.semibold)).foregroundStyle(palette.textPrimary)
-                                    Text("Third Eye \(qty(m.appQuantity)) · Upstox \(qty(m.brokerQuantity))\(m.waitingQuantity != 0 ? " · \(qty(abs(m.waitingQuantity))) in open orders" : "")")
-                                        .font(.caption.monospacedDigit()).foregroundStyle(palette.warning)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Button { openTrade = m.tradeID } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(m.name).font(.callout.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                                        Text("Third Eye \(qty(m.appQuantity)) · Upstox \(qty(m.brokerQuantity))\(m.waitingQuantity != 0 ? " · \(qty(abs(m.waitingQuantity))) in open orders" : "")")
+                                            .font(.caption.monospacedDigit()).foregroundStyle(palette.warning)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                if let r = plan.resets.first(where: { $0.tradeID == m.tradeID }) {
+                                    Button {
+                                        sync.reset(r, trades: trades)
+                                    } label: {
+                                        Label("Use Upstox: \(qty(r.brokerQuantity)) @ \(px(r.averagePrice))", systemImage: "arrow.down.to.line")
+                                            .font(.callout.weight(.semibold))
+                                    }
+                                    .buttonStyle(.borderless)
                                 }
                             }
                         }
                     } header: {
                         Text("Quantity differs")
                     } footer: {
-                        Text("Open the trade and correct or delete a fill. Shares you already held before this trade also count at Upstox.")
+                        Text("“Use Upstox” replaces this trade's entries with one entry: exactly the shares Upstox holds, at Upstox's average price (your exits, stop and targets stay). Trades built only from Upstox's own fills are set this way on their own. Otherwise open the trade and correct or delete a fill — shares you already held before this trade also count at Upstox.")
                     }
                 }
 

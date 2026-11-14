@@ -322,4 +322,70 @@ struct UpstoxReconcilerTests {
         #expect(UpstoxReconciler.brokerQuantities(snap, conservative: true)[key] == 17)
         #expect(UpstoxReconciler.brokerQuantities(snap, conservative: false)[key] == 34)
     }
+
+    // MARK: 0.25 — fills re-listed under new IDs, equal pieces, matching to Upstox
+
+    private func holding(_ qty: Double, t1: Double = 0, avg: Double = 3055) -> BrokerPosition {
+        var h = position(qty, key: trentKey)
+        h.source = "holding"
+        h.t1Quantity = t1
+        h.averagePrice = avg
+        return h
+    }
+
+    @Test func yesterdaysFillsUnderNewIDsAreAlreadyCounted() {
+        // Imported yesterday (today's list IDs a, b, joined); today Upstox's history lists the same shares as h1, h2.
+        var t = trade(qty: 10)
+        t.fills = [Fill(kind: .entry, date: t0, price: 3050, quantity: 10, brokerID: "upstox:a", otherBrokerIDs: ["upstox:b"])]
+        var h1 = fill("h1", buy: true, qty: 4, price: 3050), h2 = fill("h2", buy: true, qty: 6, price: 3050)
+        h1.date = t0; h2.date = t0.addingTimeInterval(1)
+        let snap = BrokerSnapshot(fills: [h1, h2], positions: [holding(10, t1: 10)], stops: [], warnings: [])
+        let plan = UpstoxReconciler.plan(trades: [t], snapshot: snap)
+        #expect(plan.matches.isEmpty && plan.toCheck.isEmpty && plan.mismatches.isEmpty)
+        #expect(plan.alreadyCounted.reduce(0) { $0 + $1.quantity } == 10)
+        // A second, real order the same day that Upstox still reports under its own ID is not swallowed.
+        var t2 = t
+        t2.fills[0].brokerID = "upstox:c"
+        t2.fills[0].otherBrokerIDs = nil
+        let today = BrokerSnapshot(fills: [fill("c", buy: true, qty: 10, price: 3050), fill("d", buy: true, qty: 5, price: 3060)],
+                                   positions: [position(15)], stops: [], warnings: [])
+        let p2 = UpstoxReconciler.plan(trades: [t2], snapshot: today)
+        #expect(p2.matches.count == 1 && p2.matches[0].fill.quantity == 5 && p2.alreadyCounted.isEmpty)
+    }
+
+    @Test func equalPiecesOfOneOrderAreNotDuplicates() {
+        // Two pieces of 8 on the same day and price, neither reported today: different shares, keep both.
+        var t = trade(qty: 16)
+        t.fills = [Fill(kind: .entry, date: t0, price: 3050, quantity: 8, brokerID: "upstox:p1"),
+                   Fill(kind: .entry, date: t0, price: 3050, quantity: 8, brokerID: "upstox:p2")]
+        #expect(UpstoxReconciler.duplicateFills(trades: [t], snapshot: BrokerSnapshot(fills: [], positions: [position(8)], stops: [], warnings: [])).isEmpty)
+    }
+
+    @Test func aTradeBuiltFromUpstoxFillsIsSetToUpstox() throws {
+        // Third Eye 570 from Upstox fills; Upstox holds 1,950 at 3,052.
+        var t = trade(qty: 570).asInvestment()
+        t.fills = [Fill(kind: .entry, date: t0, price: 3050, quantity: 570, brokerID: "upstox:x", otherBrokerIDs: ["upstox:y"])]
+        let snap = BrokerSnapshot(fills: [], positions: [holding(1950, t1: 1950, avg: 3052)], stops: [], warnings: [])
+        let plan = UpstoxReconciler.plan(trades: [t], snapshot: snap)
+        let r = try #require(plan.resets.first)
+        #expect(r.automatic && r.brokerQuantity == 1950 && r.averagePrice == 3052)
+        let u = UpstoxReconciler.applyReset(r, to: t, now: t0.addingTimeInterval(86_400))
+        #expect(u.fills.count == 1 && u.fills[0].quantity == 1950 && u.fills[0].price == 3052 && u.fills[0].date == t0)
+        #expect(u.fills[0].brokerID?.hasPrefix("reset:") == true && u.fills[0].otherBrokerIDs == ["upstox:x", "upstox:y"])
+        // Afterwards: no difference, and every Upstox fill up to the reset counts as already in.
+        var old = fill("h9", buy: true, qty: 1380, price: 3050)
+        old.date = t0
+        let after = UpstoxReconciler.plan(trades: [u], snapshot: BrokerSnapshot(fills: [old], positions: [holding(1950, t1: 1950, avg: 3052)],
+                                                                               stops: [], warnings: []))
+        #expect(after.mismatches.isEmpty && after.resets.isEmpty && after.matches.isEmpty && after.toCheck.isEmpty)
+        #expect(after.alreadyCounted.count == 1)
+        // A trade with a typed entry is offered the reset, not done on its own; one with a sale isn't offered it.
+        var typed = t
+        typed.fills[0].brokerID = nil
+        #expect(UpstoxReconciler.plan(trades: [typed], snapshot: snap).resets.first?.automatic == false)
+        var sold = t
+        sold.fills.append(Fill(kind: .exit, date: t0, price: 3100, quantity: 10, brokerID: "upstox:s"))
+        #expect(UpstoxReconciler.plan(trades: [sold], snapshot: snap).resets.isEmpty)
+    }
 }
+

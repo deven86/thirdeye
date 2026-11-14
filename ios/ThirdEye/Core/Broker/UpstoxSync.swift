@@ -101,11 +101,29 @@ final class UpstoxSync {
                 if trades.applyBrokerMatches(matches) > 0 { lastAdded = matches + lastAdded.filter { a in !matches.contains { $0.id == a.id } } }
                 p = UpstoxReconciler.plan(trades: trades.trades, snapshot: snap, ignored: ignored)
             }
+            // Trades built only from Upstox's own fills that still don't match: set to Upstox's quantity and average.
+            let auto = p.resets.filter(\.automatic)
+            if !auto.isEmpty {
+                for r in auto { applyReset(r, trades: trades) }
+                p = UpstoxReconciler.plan(trades: trades.trades, snapshot: snap, ignored: ignored)
+            }
             plan = p
             if settings.pro.invest, let investments { addListHoldings(investments, trades: trades, market: market) }
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// One entry with exactly what Upstox holds, at Upstox's average (the trade's other entries are replaced).
+    func applyReset(_ r: UpstoxReconciler.Reset, trades: TradeStore) {
+        guard let t = trades.trade(id: r.tradeID) else { return }
+        trades.save(UpstoxReconciler.applyReset(r, to: t))
+        repairs.insert("\(t.instrument.symbol): set to Upstox — \(UpstoxReconciler.fmtQty(r.brokerQuantity)) at \(r.averagePrice.formatted(.number.precision(.fractionLength(0...2)))) (Third Eye had \(UpstoxReconciler.fmtQty(r.appQuantity))).", at: 0)
+    }
+
+    func reset(_ r: UpstoxReconciler.Reset, trades: TradeStore) {
+        applyReset(r, trades: trades)
+        replan(trades)
     }
 
     /// "Add anyway" for a fill held back by the quantity check.

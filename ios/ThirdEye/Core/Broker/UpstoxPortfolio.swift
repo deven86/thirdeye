@@ -413,6 +413,22 @@ nonisolated enum UpstoxReconciler {
         var oversized: [Oversize] = []
         /// Upstox fills that would make Third Eye hold more (or less) than Upstox: never added on their own.
         var toCheck: [Check] = []
+        /// Fills Upstox reports again under new IDs (its trade history) that Third Eye already counts: skipped.
+        var alreadyCounted: [BrokerFill] = []
+        /// Trades whose quantity differs from Upstox and that can be set to Upstox's quantity and average in one step.
+        var resets: [Reset] = []
+    }
+
+    /// Third Eye's entries for a share replaced by one entry with exactly what Upstox holds.
+    nonisolated struct Reset: Hashable, Sendable, Identifiable {
+        var id: UUID { tradeID }
+        var tradeID: UUID
+        var name: String
+        var appQuantity: Double
+        var brokerQuantity: Double
+        var averagePrice: Double
+        /// Every entry came from Upstox (or its position screen) and nothing was sold: done without asking.
+        var automatic: Bool
     }
 
     /// An Upstox fill held back for you: adding it would not bring Third Eye's quantity to Upstox's.
@@ -523,7 +539,46 @@ nonisolated enum UpstoxReconciler {
         }
 
         let fresh = snapshot.fills.filter { f in !done.contains(f.id) && !f.pieceIDs.contains(where: done.contains) }
+        // Upstox lists yesterday's fills in its trade history under different IDs than the day's own list, so a fill
+        // imported yesterday comes back as "new" today. Per share, side and day: what Third Eye already holds from
+        // Upstox on that day is used up first; only the rest is new. A quantity matched to Upstox ("reset:") counts
+        // every fill up to that moment.
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = UpstoxPortfolioClient.ist
+        func dayKey(_ product: String, _ buy: Bool, _ d: Date) -> String {
+            let c = cal.dateComponents([.year, .month, .day], from: d)
+            return "\(product)|\(buy)|\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
+        }
+        var counted: [String: Double] = [:]
+        var resetAt: [String: Date] = [:]
+        // Only imported fills Upstox no longer reports under their own ID can come back under a new one.
+        let reported = Set(snapshot.fills.flatMap { [$0.id] + $0.pieceIDs })
+        for t in indian where t.status != .cancelled {
+            let key = productKey(t.instrument.id)
+            for x in t.fills {
+                let ids = [x.brokerID].compactMap { $0 } + (x.otherBrokerIDs ?? [])
+                if let r = x.brokerID, r.hasPrefix("reset:"), let s = Double(r.dropFirst(6)) {
+                    resetAt[key] = max(resetAt[key] ?? .distantPast, Date(timeIntervalSince1970: s))
+                } else if x.brokerID?.hasPrefix("upstox:") == true, !ids.contains(where: reported.contains) {
+                    counted[dayKey(key, (x.kind == .entry) == t.isLong, x.date), default: 0] += x.quantity
+                }
+            }
+        }
+        var alreadyCounted: [BrokerFill] = []
+        var newFills: [BrokerFill] = []
         for f in group(fresh) {
+            let key = productKey(f.instrumentKey)
+            if let r = resetAt[key], f.date <= r { alreadyCounted.append(f); continue }
+            let k = dayKey(key, f.isBuy, f.date)
+            if let left = counted[k], left >= f.quantity - 1e-9 {
+                counted[k] = left - f.quantity
+                alreadyCounted.append(f)
+            } else {
+                newFills.append(f)
+            }
+        }
+        plan.alreadyCounted = alreadyCounted
+        for f in newFills {
             let product = productKey(f.instrumentKey)
             // First: a fill already recorded — typed in, or the entry added from the position screen ("pos:", which
             // has only Upstox's average) — on the same side and of the same size: it takes the real price and time.
@@ -628,6 +683,17 @@ nonisolated enum UpstoxReconciler {
                                         orderCount: protective.count, orderQuantity: protective.reduce(0) { $0 + $1.quantity },
                                         held: abs(b), firstTrigger: first, triggers: protective.map(\.trigger).sorted(by: >)))
         }
+        // Resets: one open real trade for the share, a long position at Upstox, quantities differ, nothing waiting.
+        for m in plan.mismatches {
+            guard complete, let t = working[m.tradeID], t.mode == .real, t.isLong, m.brokerQuantity > 1e-9,
+                  abs(m.waitingQuantity) < 1e-9, !t.fills.contains(where: { $0.kind == .exit }) else { continue }
+            let key = productKey(t.instrument.id)
+            guard openAfter.filter({ productKey($0.instrument.id) == key && $0.mode == .real }).count == 1,
+                  let avg = brokerAverage(snapshot, key: key) else { continue }
+            let fromUpstox = t.fills.allSatisfy { $0.brokerID.map { $0.hasPrefix("upstox:") || $0.hasPrefix("pos:") || $0.hasPrefix("reset:") } ?? false }
+            plan.resets.append(Reset(tradeID: t.id, name: m.name, appQuantity: m.appQuantity, brokerQuantity: m.brokerQuantity,
+                                     averagePrice: avg, automatic: fromUpstox))
+        }
         let tracked = Set(working.values.filter { $0.status == .open || $0.status == .upcoming }.map { productKey($0.instrument.id) })
         var seen = Set<String>()
         for p in snapshot.positions where !tracked.contains(productKey(p.instrumentKey)) && !ignored.contains("pos:\(p.instrumentKey)") {
@@ -663,9 +729,11 @@ nonisolated enum UpstoxReconciler {
                     let twins = t.fills.filter { $0.id != f.id && !removed.contains($0.id) && $0.kind == f.kind
                         && abs($0.quantity - f.quantity) < 1e-9 && abs($0.price - f.price) < 0.01 && cal.isDate($0.date, inSameDayAs: f.date) }
                     guard !twins.isEmpty, isUpstox(f) || twins.contains(where: isUpstox) else { continue }
-                    // Drop the one Upstox no longer reports (the history duplicate); keep the other.
+                    // Only the same execution reported twice: Upstox reports one copy now and not the other. Equal
+                    // pieces of one order (8 and 8) are different shares, and on a later day no copy is reported at all.
                     let all = [f] + twins
-                    guard let drop = all.first(where: { isUpstox($0) && !todayIDs.contains($0.brokerID!) }) ?? all.last(where: isUpstox),
+                    guard all.contains(where: { isUpstox($0) && todayIDs.contains($0.brokerID!) }),
+                          let drop = all.first(where: { isUpstox($0) && !todayIDs.contains($0.brokerID!) }),
                           drop.kind == .entry else { continue }
                     removed.insert(drop.id); excess -= drop.quantity
                     out.append((t.id, drop.id, drop.brokerID))
@@ -692,6 +760,29 @@ nonisolated enum UpstoxReconciler {
     }
 
     static func fmtQty(_ q: Double) -> String { q.formatted(.number.precision(.fractionLength(0...4))) }
+
+    /// Upstox's average buy price for a share (holdings and today's positions, weighted by quantity).
+    static func brokerAverage(_ snap: BrokerSnapshot, key: String) -> Double? {
+        let rows = snap.positions.filter { productKey($0.instrumentKey) == key && $0.quantity > 0 && $0.averagePrice > 0 }
+        let q = rows.reduce(0) { $0 + $1.quantity }
+        guard q > 0 else { return nil }
+        return rows.reduce(0) { $0 + $1.quantity * $1.averagePrice } / q
+    }
+
+    /// The trade with its entries replaced by one: Upstox's quantity at Upstox's average, dated at the first entry.
+    /// Every Upstox ID it had is kept, and "reset:<time>" marks every Upstox fill up to now as counted.
+    static func applyReset(_ r: Reset, to t: Trade, now: Date = Date()) -> Trade {
+        var u = t
+        let entries = t.fills.filter { $0.kind == .entry }
+        let ids = entries.flatMap { [$0.brokerID].compactMap { $0 } + ($0.otherBrokerIDs ?? []) }.filter { !$0.hasPrefix("reset:") }
+        var f = Fill(kind: .entry, date: entries.map(\.date).min() ?? now, price: r.averagePrice, quantity: r.brokerQuantity,
+                     note: "Matched to Upstox on \(now.formatted(date: .abbreviated, time: .shortened)): \(fmtQty(r.brokerQuantity)) at Upstox's average",
+                     brokerID: "reset:\(Int(now.timeIntervalSince1970))")
+        f.otherBrokerIDs = ids.isEmpty ? nil : ids
+        u.fills = [f] + t.fills.filter { $0.kind != .entry }
+        TradeStore.settleStatus(&u)
+        return u
+    }
 
     /// The pieces of one Upstox order already imported one by one (before 0.24) become one fill: same trade, kind,
     /// day, price and target, all from Upstox. Quantity and fees add up; every Upstox ID is kept. Nil when nothing merges.
