@@ -179,6 +179,17 @@ final class MarketStore {
         }
     }
 
+    /// Market Pulse (only called while Settings → Market Pulse is on): full quotes by instrument key.
+    func pulseQuotes(_ keys: [String]) async throws -> [String: MarketPulse.Raw] {
+        guard hasUpstoxKeys else { throw MarketDataError.notConfigured("Upstox") }
+        do {
+            return try await UpstoxCandleClient(accessToken: try validUpstoxToken()).pulseQuotes(keys)
+        } catch MarketDataError.loginRequired {
+            logOutUpstox()
+            throw MarketDataError.loginRequired
+        }
+    }
+
     /// Today's change for many Upstox products at once (one call per 450).
     func dayChanges(_ instruments: [Instrument]) async throws -> [String: DayChange] {
         guard hasUpstoxKeys else { throw MarketDataError.notConfigured("Upstox") }

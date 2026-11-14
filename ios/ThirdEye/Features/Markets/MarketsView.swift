@@ -23,6 +23,8 @@ struct MarketsView: View {
                 } footer: {
                     Text("Search above to find any product. Swipe left to remove.")
                 }
+                // Market Pulse (shown only when Settings → Market Pulse is on).
+                MarketPulseMarketsSection()
                 TopMoversSection()
                 Section("Data sources") {
                     SourceStatusRow()

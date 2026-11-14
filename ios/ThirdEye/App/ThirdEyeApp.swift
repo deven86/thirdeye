@@ -25,6 +25,7 @@ struct ThirdEyeApp: App {
     @State private var movers = TopMoversStore()
     @State private var profile = UserProfile()
     @State private var mix = MixStore()
+    @State private var pulse = PulseStore()
 
     var body: some Scene {
         WindowGroup {
@@ -53,6 +54,7 @@ struct ThirdEyeApp: App {
             .environment(movers)
             .environment(profile)
             .environment(mix)
+            .environment(pulse)
         }
     }
 }
