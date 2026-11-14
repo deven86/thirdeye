@@ -238,7 +238,8 @@ struct UpstoxReconcilerTests {
         #expect(g.count == 2)
         let one = try #require(g.first { $0.orderID == "O1" })
         #expect(one.quantity == 91 && one.pieces == 3 && Set(one.pieceIDs) == ["upstox:a", "upstox:b", "upstox:c"])
-        #expect(abs(one.price - (3 * 3050 + 57 * 3051 + 31 * 3050) / 91) < 1e-9)
+        let expected: Double = (3.0 * 3050 + 57.0 * 3051 + 31.0 * 3050) / 91.0
+        #expect(abs(one.price - expected) < 1e-9)
     }
 
     @Test func theIDEACasePositionEntryTakesTheOrderInsteadOfAddingItTwice() throws {
