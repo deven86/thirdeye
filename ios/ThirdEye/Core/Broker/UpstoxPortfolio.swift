@@ -13,6 +13,11 @@ nonisolated struct BrokerFill: Hashable, Sendable, Identifiable {
     var price: Double
     var date: Date
     var product: String?        // D (delivery) / I (intraday) / CO …
+    /// The order this execution belongs to (today's trades only). One order is often filled in many pieces.
+    var orderID: String? = nil
+    /// After grouping: every exchange trade ID in this fill ("upstox:<trade_id>"), `id` included.
+    var pieceIDs: [String] = []
+    var pieces: Int { max(1, pieceIDs.count) }
 }
 
 nonisolated struct BrokerPosition: Hashable, Sendable, Identifiable {
@@ -199,7 +204,9 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = ist
-        for format in ["yyyy-MM-dd HH:mm:ss", "dd-MM-yyyy HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"] {
+        // Upstox sends today's trades as "13-Nov-2026 14:11:05"; without that format every piece got the sync time.
+        for format in ["yyyy-MM-dd HH:mm:ss", "dd-MMM-yyyy HH:mm:ss", "dd-MM-yyyy HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss",
+                       "yyyy-MM-dd HH:mm:ss.SSS", "dd-MMM-yyyy", "yyyy-MM-dd"] {
             f.dateFormat = format
             if let d = f.date(from: s) { return d }
         }
@@ -214,7 +221,7 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
                               exchange: str(r, "exchange") ?? "", isBuy: (str(r, "transaction_type") ?? "").uppercased() == "BUY",
                               quantity: q, price: p,
                               date: parseTimestamp(str(r, "exchange_timestamp", "order_timestamp")) ?? Date(),
-                              product: str(r, "product"))
+                              product: str(r, "product"), orderID: str(r, "order_id"))
         }
     }
 
@@ -404,6 +411,17 @@ nonisolated enum UpstoxReconciler {
         var waiting: [Mismatch] = []       // the gap is an order at Upstox that hasn't filled yet
         var stops: [StopCheck] = []
         var oversized: [Oversize] = []
+        /// Upstox fills that would make Third Eye hold more (or less) than Upstox: never added on their own.
+        var toCheck: [Check] = []
+    }
+
+    /// An Upstox fill held back for you: adding it would not bring Third Eye's quantity to Upstox's.
+    nonisolated struct Check: Hashable, Sendable, Identifiable {
+        var id: String { fill.id }
+        var fill: BrokerFill
+        var tradeID: UUID
+        var isEntry: Bool
+        var reason: String
     }
 
     /// Holding clearly more than the plan's quantity (the risk to the stop grows with it).
@@ -427,7 +445,55 @@ nonisolated enum UpstoxReconciler {
     }
 
     static func importedIDs(_ trades: [Trade]) -> Set<String> {
-        Set(trades.flatMap { $0.fills.compactMap(\.brokerID) })
+        Set(trades.flatMap { $0.fills.flatMap { [$0.brokerID].compactMap { $0 } + ($0.otherBrokerIDs ?? []) } })
+    }
+
+    /// One Upstox order is often filled in many pieces (IDEA 1,950 came as 3 + 57 + 31 + …). Pieces of one order —
+    /// or, in the trade history (no order ID), of one share, side, day and price — become one fill: quantities added,
+    /// price weighted, the earliest time, every piece's ID kept so none is ever imported again.
+    static func group(_ fills: [BrokerFill]) -> [BrokerFill] {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = UpstoxPortfolioClient.ist
+        var groups: [String: [BrokerFill]] = [:]
+        var order: [String] = []
+        for f in fills.sorted(by: { ($0.date, $0.id) < ($1.date, $1.id) }) {
+            let day = cal.dateComponents([.year, .month, .day], from: f.date)
+            let key = f.orderID.map { "o:\($0)|\(f.isBuy)" }
+                ?? "h:\(productKey(f.instrumentKey))|\(f.isBuy)|\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)|\(Int((f.price * 100).rounded()))"
+            if groups[key] == nil { order.append(key) }
+            groups[key, default: []].append(f)
+        }
+        return order.compactMap { key in
+            guard let list = groups[key], var first = list.first else { return nil }
+            let qty = list.reduce(0) { $0 + $1.quantity }
+            first.price = qty > 0 ? list.reduce(0) { $0 + $1.price * $1.quantity } / qty : first.price
+            first.quantity = qty
+            first.date = list.map(\.date).min() ?? first.date
+            first.pieceIDs = list.flatMap { $0.pieceIDs.isEmpty ? [$0.id] : $0.pieceIDs }
+            return first
+        }
+    }
+
+    /// Product key → net shares at Upstox (holdings, settled and T1, plus today's positions).
+    /// `conservative`: when a holding's T1 shares equal a delivery buy in today's positions, they are probably the same
+    /// shares reported twice, so they count once. Adding fills uses the conservative number (never add past what
+    /// Upstox surely holds); removing duplicates uses the full one (never delete a fill that might be real).
+    static func brokerQuantities(_ snap: BrokerSnapshot, conservative: Bool) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for p in snap.positions { out[productKey(p.instrumentKey), default: 0] += p.quantity }
+        guard conservative else { return out }
+        for h in snap.positions where h.source == "holding" && h.t1Quantity > 1e-9 {
+            let k = productKey(h.instrumentKey)
+            let dayBuy = snap.positions.filter { $0.source == "position" && productKey($0.instrumentKey) == k && $0.quantity > 0
+                && ($0.product ?? "D").uppercased().hasPrefix("D") }.reduce(0) { $0 + $1.quantity }
+            if dayBuy > 1e-9, abs(dayBuy - h.t1Quantity) < 1e-9 { out[k, default: 0] -= h.t1Quantity }
+        }
+        return out
+    }
+
+    /// Positions and holdings both arrived: only then can a fill be checked against what Upstox holds.
+    static func quantitiesComplete(_ snap: BrokerSnapshot) -> Bool {
+        !snap.warnings.contains { $0.hasPrefix("Positions:") || $0.hasPrefix("Holdings:") }
     }
 
     static func plan(trades: [Trade], snapshot: BrokerSnapshot, ignored: Set<String> = []) -> Plan {
@@ -436,17 +502,39 @@ nonisolated enum UpstoxReconciler {
         // Working copies so several fills on one trade are matched in order (entries before exits).
         var working = Dictionary(uniqueKeysWithValues: trades.map { ($0.id, $0) })
         let indian = trades.filter { $0.instrument.provider == .upstox }
+        // What Upstox holds, and what Third Eye's real open trades hold, per product: a new fill is added only when
+        // it moves Third Eye towards Upstox without passing it. Anything else waits for you under "To check".
+        let complete = quantitiesComplete(snapshot)
+        let held = brokerQuantities(snapshot, conservative: true)
+        func appQuantity(_ key: String) -> Double {
+            working.values.filter { $0.instrument.provider == .upstox && $0.mode == .real && $0.status == .open && productKey($0.instrument.id) == key }
+                .reduce(0) { $0 + ($1.isLong ? 1 : -1) * TradeMath.summary($1, lastPrice: nil).openQuantity }
+        }
+        func check(_ f: BrokerFill, delta: Double, key: String) -> String? {
+            guard complete else { return "Upstox's positions or holdings didn't load, so the quantity can't be checked." }
+            let gap = (held[key] ?? 0) - appQuantity(key)
+            if abs(gap) < 1e-9 {
+                return "Third Eye already holds the \(fmtQty(abs(held[key] ?? 0))) shares Upstox shows. Adding this would count them twice."
+            }
+            if delta * gap < 0 || abs(delta) > abs(gap) + 1e-9 {
+                return "Adding \(fmtQty(abs(delta))) would make Third Eye hold \(fmtQty(abs(appQuantity(key) + delta))); Upstox holds \(fmtQty(abs(held[key] ?? 0)))."
+            }
+            return nil
+        }
 
-        for f in snapshot.fills where !done.contains(f.id) {
+        let fresh = snapshot.fills.filter { f in !done.contains(f.id) && !f.pieceIDs.contains(where: done.contains) }
+        for f in group(fresh) {
             let product = productKey(f.instrumentKey)
-            // First: a fill you already recorded yourself (same trade side → entry or exit, same size, within 10 days).
+            // First: a fill already recorded — typed in, or the entry added from the position screen ("pos:", which
+            // has only Upstox's average) — on the same side and of the same size: it takes the real price and time.
             let linkable = indian.compactMap { working[$0.id] }.filter { productKey($0.instrument.id) == product }
                 .sorted { $0.createdAt > $1.createdAt }
             var linked = false
             for t in linkable {
                 let kind: Fill.Kind = t.isLong == f.isBuy ? .entry : .exit
-                if let i = t.fills.firstIndex(where: { $0.kind == kind && $0.brokerID == nil && abs($0.quantity - f.quantity) < 1e-9
-                    && abs($0.date.timeIntervalSince(f.date)) < 10 * 86_400 }) {
+                if let i = t.fills.firstIndex(where: { $0.kind == kind && abs($0.quantity - f.quantity) < 1e-9
+                    && (($0.brokerID == nil && abs($0.date.timeIntervalSince(f.date)) < 10 * 86_400)
+                        || ($0.brokerID?.hasPrefix("pos:") == true && abs($0.date.timeIntervalSince(f.date)) < 31 * 86_400)) }) {
                     plan.matches.append(Match(fill: f, tradeID: t.id, isEntry: kind == .entry, takeProfitStage: t.fills[i].takeProfitStage,
                                               replacesFill: t.fills[i].id))
                     var u = t
@@ -465,6 +553,16 @@ nonisolated enum UpstoxReconciler {
             let exitTrade = candidates.first { $0.isLong != f.isBuy && $0.status == .open
                 && TradeMath.summary($0, lastPrice: nil).openQuantity + 1e-9 >= f.quantity }
             // Prefer closing an open position over opening a new one in the other direction.
+            let target = exitTrade ?? entryTrade
+            if let t = target {
+                let sign: Double = f.isBuy ? 1 : -1
+                // Real money only: a paper trade that takes the fill becomes real, with what it already holds.
+                let paperQty = t.mode == .paper ? (t.isLong ? 1 : -1) * TradeMath.summary(t, lastPrice: nil).openQuantity : 0
+                if let reason = check(f, delta: sign * f.quantity + paperQty, key: product) {
+                    plan.toCheck.append(Check(fill: f, tradeID: t.id, isEntry: exitTrade == nil, reason: reason))
+                    continue
+                }
+            }
             if let t = exitTrade {
                 let stage = guessStage(t, price: f.price)
                 plan.matches.append(Match(fill: f, tradeID: t.id, isEntry: false, takeProfitStage: stage))
@@ -484,8 +582,7 @@ nonisolated enum UpstoxReconciler {
         }
 
         // Positions after the matches: compare quantities, find positions Third Eye doesn't track.
-        var brokerQty: [String: Double] = [:]
-        for p in snapshot.positions { brokerQty[productKey(p.instrumentKey), default: 0] += p.quantity }
+        let brokerQty = brokerQuantities(snapshot, conservative: true)
         var pending: [String: Double] = [:]
         var orderNotes: [String: [String]] = [:]
         for o in snapshot.orders {
@@ -543,12 +640,13 @@ nonisolated enum UpstoxReconciler {
     /// only where Third Eye holds more than Upstox. Returns (trade, fill) pairs to remove, never more than the excess.
     /// Fills of positions you tracked from Upstox ("pos:…") are never touched.
     static func duplicateFills(trades: [Trade], snapshot: BrokerSnapshot) -> [(trade: UUID, fill: UUID, brokerID: String?)] {
-        var brokerQty: [String: Double] = [:]
-        for p in snapshot.positions { brokerQty[productKey(p.instrumentKey), default: 0] += p.quantity }
+        // Never on a partial read: without positions and holdings every fill would look like an excess.
+        guard quantitiesComplete(snapshot) else { return [] }
+        let brokerQty = brokerQuantities(snapshot, conservative: false)
         let todayIDs = Set(snapshot.fills.map(\.id))
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = UpstoxPortfolioClient.ist
-        let open = trades.filter { $0.instrument.provider == .upstox && $0.status == .open }
+        let open = trades.filter { $0.instrument.provider == .upstox && $0.status == .open && $0.mode == .real }
         var out: [(UUID, UUID, String?)] = []
         for key in Set(open.map { productKey($0.instrument.id) }) {
             let group = open.filter { productKey($0.instrument.id) == key }
@@ -576,10 +674,13 @@ nonisolated enum UpstoxReconciler {
                 //    the Upstox one has the real price, so the typed one goes.
                 //    Also when Upstox filled the order in pieces: the typed entry equals the day's Upstox entries added up.
                 //    The same goes for an entry added from the position screen ("pos:"), which carries no exact fill.
-                for f in t.fills where excess > 1e-9 && f.kind == .entry && (f.brokerID == nil || f.brokerID?.hasPrefix("pos:") == true)
-                    && !removed.contains(f.id) {
+                //    A "pos:" entry is dated when it was added, not when the shares were bought, so for it the Upstox
+                //    entries count whatever their day.
+                for f in t.fills where excess > 1e-9 && f.quantity <= excess + 1e-9 && f.kind == .entry
+                    && (f.brokerID == nil || f.brokerID?.hasPrefix("pos:") == true) && !removed.contains(f.id) {
                     let upstoxEntries = t.fills.filter { isUpstox($0) && $0.kind == .entry && !removed.contains($0.id) }
-                    let sameDay = upstoxEntries.filter { cal.isDate($0.date, inSameDayAs: f.date) }.reduce(0.0) { $0 + $1.quantity }
+                    let fromPosition = f.brokerID?.hasPrefix("pos:") == true
+                    let sameDay = upstoxEntries.filter { fromPosition || cal.isDate($0.date, inSameDayAs: f.date) }.reduce(0.0) { $0 + $1.quantity }
                     if upstoxEntries.contains(where: { abs($0.quantity - f.quantity) < 1e-9 }) || abs(sameDay - f.quantity) < 1e-9 {
                         removed.insert(f.id); excess -= f.quantity
                         out.append((t.id, f.id, nil))
@@ -591,6 +692,32 @@ nonisolated enum UpstoxReconciler {
     }
 
     static func fmtQty(_ q: Double) -> String { q.formatted(.number.precision(.fractionLength(0...4))) }
+
+    /// The pieces of one Upstox order already imported one by one (before 0.24) become one fill: same trade, kind,
+    /// day, price and target, all from Upstox. Quantity and fees add up; every Upstox ID is kept. Nil when nothing merges.
+    static func mergePieces(_ t: Trade) -> Trade? {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = UpstoxPortfolioClient.ist
+        var out: [Fill] = []
+        var merged = false
+        for f in t.fills.sorted(by: { $0.date < $1.date }) {
+            guard f.brokerID?.hasPrefix("upstox:") == true,
+                  let i = out.firstIndex(where: { $0.brokerID?.hasPrefix("upstox:") == true && $0.kind == f.kind
+                      && $0.takeProfitStage == f.takeProfitStage && abs($0.price - f.price) < 0.005 && cal.isDate($0.date, inSameDayAs: f.date) })
+            else { out.append(f); continue }
+            var g = out[i]
+            g.quantity += f.quantity
+            g.fees += f.fees
+            g.feesAuto = (g.feesAuto == true && f.feesAuto == true) ? true : (g.fees == 0 ? g.feesAuto : nil)
+            g.otherBrokerIDs = (g.otherBrokerIDs ?? []) + [f.brokerID].compactMap { $0 } + (f.otherBrokerIDs ?? [])
+            out[i] = g
+            merged = true
+        }
+        guard merged else { return nil }
+        var u = t
+        u.fills = out
+        return u
+    }
 
     /// An exit within 0.3 % of a not-yet-booked target counts as that target.
     static func guessStage(_ t: Trade, price: Double) -> Int? {

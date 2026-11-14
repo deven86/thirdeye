@@ -88,7 +88,11 @@ final class TradeStore {
     func applyBrokerMatches(_ matches: [UpstoxReconciler.Match]) -> Int {
         var added = 0
         for m in matches {
-            guard var t = trade(id: m.tradeID), !t.fills.contains(where: { $0.brokerID == m.fill.id }) else { continue }
+            let ids = Set(m.fill.pieceIDs + [m.fill.id])
+            guard var t = trade(id: m.tradeID),
+                  !t.fills.contains(where: { f in ([f.brokerID].compactMap { $0 } + (f.otherBrokerIDs ?? [])).contains(where: ids.contains) })
+            else { continue }
+            let others = m.fill.pieceIDs.filter { $0 != m.fill.id }
             // A fill at the broker is real money: a paper trade it belongs to becomes a real one.
             if t.mode == .paper { t.mode = .real }
             if let r = m.replacesFill, let i = t.fills.firstIndex(where: { $0.id == r }) {
@@ -96,13 +100,15 @@ final class TradeStore {
                 t.fills[i].price = m.fill.price
                 t.fills[i].date = m.fill.date
                 t.fills[i].brokerID = m.fill.id
+                t.fills[i].otherBrokerIDs = others.isEmpty ? nil : others
                 Self.settleStatus(&t)
                 save(t)
                 added += 1
                 continue
             }
             t.fills.append(Fill(kind: m.isEntry ? .entry : .exit, date: m.fill.date, price: m.fill.price, quantity: m.fill.quantity,
-                                takeProfitStage: m.takeProfitStage, note: m.isEntry ? nil : "From Upstox", brokerID: m.fill.id))
+                                takeProfitStage: m.takeProfitStage, note: m.isEntry ? nil : "From Upstox", brokerID: m.fill.id,
+                                otherBrokerIDs: others.isEmpty ? nil : others))
             if !m.isEntry, m.takeProfitStage == 1, let avg = TradeMath.summary(t, lastPrice: nil).averageEntry {
                 t.stopLoss = t.isLong ? max(t.stopLoss, avg) : min(t.stopLoss, avg)
             }

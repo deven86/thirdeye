@@ -138,7 +138,7 @@ struct UpstoxReconcilerTests {
 
     @Test func applyingMatchesIsIdempotent() {
         let t = trade(open: false)
-        let snap = BrokerSnapshot(fills: [fill("2", buy: true, qty: 10, price: 3050)], positions: [], stops: [], warnings: [])
+        let snap = BrokerSnapshot(fills: [fill("2", buy: true, qty: 10, price: 3050)], positions: [position(10)], stops: [], warnings: [])
         var trades = [t]
         let plan = UpstoxReconciler.plan(trades: trades, snapshot: snap)
         trades[0].fills.append(Fill(kind: .entry, date: t0, price: 3050, quantity: 10, brokerID: plan.matches[0].fill.id))
@@ -169,7 +169,9 @@ struct UpstoxReconcilerTests {
         let t = trade(open: false)
         var f = fill("8", buy: true, qty: 10, price: 3050)
         f.instrumentKey = "BSE_EQ|INE849A01020"
-        let snap = BrokerSnapshot(fills: [f], positions: [], stops: [], warnings: [])
+        var p = position(10)
+        p.instrumentKey = "BSE_EQ|INE849A01020"
+        let snap = BrokerSnapshot(fills: [f], positions: [p], stops: [], warnings: [])
         #expect(UpstoxReconciler.plan(trades: [t], snapshot: snap).matches.first?.isEntry == true)
         #expect(UpstoxReconciler.productKey("NSE_FO|12345") == "NSE_FO|12345")
     }
@@ -221,5 +223,99 @@ struct UpstoxReconcilerTests {
         let t = UpstoxReconciler.trade(for: position(-4), instrument: trent, now: t0)
         #expect(!t.isLong && t.stopLoss > 3055 && t.status == .open)
         #expect(TradeMath.summary(t, lastPrice: nil).openQuantity == 4)
+    }
+
+    // MARK: 0.24 — pieces of one order, verified before adding
+
+    private func piece(_ id: String, _ qty: Double, order: String = "O1", price: Double = 3050, buy: Bool = true) -> BrokerFill {
+        var f = fill(id, buy: buy, qty: qty, price: price)
+        f.orderID = order
+        return f
+    }
+
+    @Test func piecesOfOneOrderBecomeOneFill() throws {
+        let g = UpstoxReconciler.group([piece("a", 3), piece("b", 57, price: 3051), piece("c", 31), piece("z", 5, order: "O2")])
+        #expect(g.count == 2)
+        let one = try #require(g.first { $0.orderID == "O1" })
+        #expect(one.quantity == 91 && one.pieces == 3 && Set(one.pieceIDs) == ["upstox:a", "upstox:b", "upstox:c"])
+        #expect(abs(one.price - (3 * 3050 + 57 * 3051 + 31 * 3050) / 91) < 1e-9)
+    }
+
+    @Test func theIDEACasePositionEntryTakesTheOrderInsteadOfAddingItTwice() throws {
+        // The trade was added from the position screen with Upstox's 10 shares ("pos:"); then the order's pieces arrive.
+        var t = trade(qty: 10)
+        t.fills[0].brokerID = "pos:\(trentKey)"
+        let snap = BrokerSnapshot(fills: [piece("a", 3), piece("b", 7)], positions: [position(10)], stops: [], warnings: [])
+        let plan = UpstoxReconciler.plan(trades: [t], snapshot: snap)
+        #expect(plan.matches.count == 1 && plan.matches[0].replacesFill == t.fills[0].id && plan.matches[0].fill.quantity == 10)
+        #expect(plan.toCheck.isEmpty && plan.mismatches.isEmpty)
+        // Applied: still 10 shares, one fill, every piece remembered — nothing comes back on the next check.
+        var applied = t
+        applied.fills[0].brokerID = plan.matches[0].fill.id
+        applied.fills[0].otherBrokerIDs = plan.matches[0].fill.pieceIDs.filter { $0 != plan.matches[0].fill.id }
+        let again = UpstoxReconciler.plan(trades: [applied], snapshot: snap)
+        #expect(again.matches.isEmpty && again.toCheck.isEmpty)
+    }
+
+    @Test func aFillThatWouldPassUpstoxIsHeldBackNotAdded() throws {
+        // Third Eye holds the 10 Upstox holds; another buy of 10 (no matching recorded fill) would make 20.
+        var t = trade(qty: 10)
+        t.fills[0].date = t0.addingTimeInterval(-40 * 86_400)
+        let snap = BrokerSnapshot(fills: [piece("x", 10, order: "O9", price: 3060)], positions: [position(10)], stops: [], warnings: [])
+        let plan = UpstoxReconciler.plan(trades: [t], snapshot: snap)
+        #expect(plan.matches.isEmpty)
+        let c = try #require(plan.toCheck.first)
+        #expect(c.isEntry && c.reason.contains("already holds the 10"))
+        // A buy that brings Third Eye up to Upstox is added: Upstox holds 15, Third Eye 10, the fill is 5.
+        let ok = UpstoxReconciler.plan(trades: [t], snapshot: BrokerSnapshot(fills: [piece("y", 5, order: "O8", price: 3060)],
+                                                                          positions: [position(15)], stops: [], warnings: []))
+        #expect(ok.matches.count == 1 && ok.toCheck.isEmpty)
+        // One that would pass it (Upstox 12, Third Eye 10, fill 5) waits.
+        let over = UpstoxReconciler.plan(trades: [t], snapshot: BrokerSnapshot(fills: [piece("w", 5, order: "O7", price: 3060)],
+                                                                            positions: [position(12)], stops: [], warnings: []))
+        #expect(over.matches.isEmpty && over.toCheck.first?.reason.contains("Upstox holds 12") == true)
+        // Positions didn't load: nothing is added on its own.
+        let partial = UpstoxReconciler.plan(trades: [t], snapshot: BrokerSnapshot(fills: [piece("y", 5, order: "O8", price: 3060)],
+                                                                               positions: [position(15)], stops: [], warnings: ["Holdings: timeout"]))
+        #expect(partial.matches.isEmpty && partial.toCheck.count == 1)
+    }
+
+    @Test func positionEntryNextToImportedPiecesIsRemovedAndPiecesJoin() throws {
+        // What the user's IDEA trade looked like: a 10-share "pos:" entry plus the order's pieces (3 + 7) added again.
+        var t = trade(qty: 10)
+        t.fills[0].brokerID = "pos:\(trentKey)"
+        t.fills[0].date = t0.addingTimeInterval(3 * 86_400)   // added later than the buy
+        t.fills.append(Fill(kind: .entry, date: t0, price: 3050, quantity: 3, fees: 1, brokerID: "upstox:a", feesAuto: true))
+        t.fills.append(Fill(kind: .entry, date: t0.addingTimeInterval(5), price: 3050, quantity: 7, fees: 2, brokerID: "upstox:b", feesAuto: true))
+        let d = UpstoxReconciler.duplicateFills(trades: [t], snapshot: BrokerSnapshot(fills: [], positions: [position(10)], stops: [], warnings: []))
+        #expect(d.count == 1 && d[0].fill == t.fills[0].id && d[0].brokerID == nil)
+        // Not on a partial read.
+        #expect(UpstoxReconciler.duplicateFills(trades: [t], snapshot: BrokerSnapshot(fills: [], positions: [position(10)], stops: [],
+                                                                                       warnings: ["Positions: 500"])).isEmpty)
+        var cleaned = t
+        cleaned.fills.removeAll { $0.id == d[0].fill }
+        let m = try #require(UpstoxReconciler.mergePieces(cleaned))
+        #expect(m.fills.count == 1 && m.fills[0].quantity == 10 && m.fills[0].fees == 3 && m.fills[0].feesAuto == true)
+        #expect(m.fills[0].brokerID == "upstox:a" && m.fills[0].otherBrokerIDs == ["upstox:b"])
+        #expect(UpstoxReconciler.importedIDs([m]) == ["upstox:a", "upstox:b"])
+        #expect(UpstoxReconciler.mergePieces(m) == nil)
+    }
+
+    @Test func todaysTimestampFormat() {
+        let d = UpstoxPortfolioClient.parseTimestamp("13-Nov-2026 14:11:05")
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = UpstoxPortfolioClient.ist
+        let c = d.map { cal.dateComponents([.day, .hour, .minute], from: $0) }
+        #expect(c?.day == 13 && c?.hour == 14 && c?.minute == 11)
+    }
+
+    @Test func t1SharesReportedTwiceCountOnceWhenAdding() {
+        var h = position(17)
+        h.source = "holding"
+        h.t1Quantity = 17
+        let snap = BrokerSnapshot(fills: [], positions: [h, position(17)], stops: [], warnings: [])
+        let key = UpstoxReconciler.productKey(trentKey)
+        #expect(UpstoxReconciler.brokerQuantities(snap, conservative: true)[key] == 17)
+        #expect(UpstoxReconciler.brokerQuantities(snap, conservative: false)[key] == 34)
     }
 }

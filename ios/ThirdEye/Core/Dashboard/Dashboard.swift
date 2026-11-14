@@ -31,6 +31,8 @@ nonisolated enum DashboardBuilder {
         var prices: [String: Double]
         var stops: [UpstoxReconciler.StopCheck] = []
         var mismatches: Int = 0
+        /// Upstox fills held back by the quantity check.
+        var toCheck: Int = 0
         /// Symbols of held investments the daily check found out of their uptrend.
         var lostUptrend: [String] = []
         var market: InvestmentWatch.Market?
@@ -112,6 +114,11 @@ nonisolated enum DashboardBuilder {
             out.append(DashItem(id: "t1.\(t.id)", level: .important, title: "\(t.instrument.symbol): \(GTTAdvisor.q(n)) shares settle next trading day",
                                 detail: "Bought today or on the last trading day. A GTT may not sell them until they reach your demat account — watch the stop yourself today and check the GTT tomorrow morning.",
                                 systemImage: "clock.badge.exclamationmark", link: .trade(t.id)))
+        }
+        if i.toCheck > 0 {
+            out.append(DashItem(id: "check", level: .important, title: "\(i.toCheck) Upstox fill\(i.toCheck == 1 ? "" : "s") to check",
+                                detail: "Not added: they would make Third Eye hold more or less than Upstox. Usually shares already counted — open the Upstox check to ignore or add them.",
+                                systemImage: "checklist.unchecked", link: .upstox))
         }
         if i.mismatches > 0 {
             out.append(DashItem(id: "qty", level: .important, title: "\(i.mismatches) quantity difference\(i.mismatches == 1 ? "" : "s") with Upstox",

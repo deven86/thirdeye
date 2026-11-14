@@ -9,6 +9,8 @@ final class UpstoxSync {
     private(set) var lastSync: Date?
     private(set) var lastAdded: [UpstoxReconciler.Match] = []
     private(set) var removedDuplicates = 0
+    /// What the last checks removed or joined, in words ("IDEA: removed the 1,950 entry added from the position …").
+    private(set) var repairs: [String] = []
     private(set) var warnings: [String] = []
     private(set) var error: String?
     private(set) var running = false
@@ -41,7 +43,7 @@ final class UpstoxSync {
 
     var attentionCount: Int {
         guard let plan else { return 0 }
-        return plan.matches.count + plan.unmatchedFills.count + plan.untracked.count + plan.mismatches.count
+        return plan.matches.count + plan.toCheck.count + plan.unmatchedFills.count + plan.untracked.count + plan.mismatches.count
             + plan.stops.filter { $0.brokerStop == nil || $0.overCovered }.count + plan.oversized.count
     }
 
@@ -71,9 +73,24 @@ final class UpstoxSync {
             // Clean up fills counted twice, and never bring those Upstox reports back.
             let dups = UpstoxReconciler.duplicateFills(trades: trades.trades, snapshot: snap)
             for d in dups {
-                if let t = trades.trade(id: d.trade) { trades.deleteFill(t, id: d.fill) }
+                if let t = trades.trade(id: d.trade) {
+                    if let f = t.fills.first(where: { $0.id == d.fill }) {
+                        let what = f.brokerID?.hasPrefix("pos:") == true ? "the entry added from the position screen"
+                            : f.brokerID == nil ? "the entry you typed in" : "a second copy of an Upstox fill"
+                        repairs.insert("\(t.instrument.symbol): removed \(what) (\(UpstoxReconciler.fmtQty(f.quantity)) @ \(f.price.formatted(.number.precision(.fractionLength(0...2))))) — Upstox's own fills already count those shares.", at: 0)
+                    }
+                    trades.deleteFill(t, id: d.fill)
+                }
                 if let id = d.brokerID { ignored.insert(id) }
             }
+            // Pieces of one order imported one by one become one fill (no quantity changes).
+            for t in trades.trades where t.instrument.provider == .upstox {
+                if let m = UpstoxReconciler.mergePieces(t) {
+                    repairs.insert("\(t.instrument.symbol): joined \(t.fills.count - m.fills.count + 1) pieces of one Upstox order into one fill.", at: 0)
+                    trades.save(m)
+                }
+            }
+            if repairs.count > 30 { repairs = Array(repairs.prefix(30)) }
             if !dups.isEmpty {
                 removedDuplicates += dups.count
                 UserDefaults.standard.set(Array(ignored), forKey: Self.ignoredKey)
@@ -89,6 +106,22 @@ final class UpstoxSync {
         } catch {
             self.error = error.localizedDescription
         }
+    }
+
+    /// "Add anyway" for a fill held back by the quantity check.
+    func addChecked(_ c: UpstoxReconciler.Check, trades: TradeStore) {
+        guard let t = trades.trade(id: c.tradeID) else { return }
+        let stage = c.isEntry ? nil : UpstoxReconciler.guessStage(t, price: c.fill.price)
+        let m = UpstoxReconciler.Match(fill: c.fill, tradeID: c.tradeID, isEntry: c.isEntry, takeProfitStage: stage)
+        if trades.applyBrokerMatches([m]) > 0 { lastAdded = [m] + lastAdded }
+        replan(trades)
+    }
+
+    /// Ignore every piece of a held-back fill.
+    func ignore(_ c: UpstoxReconciler.Check, trades: TradeStore) {
+        for id in c.fill.pieceIDs + [c.fill.id] { ignored.insert(id) }
+        UserDefaults.standard.set(Array(ignored), forKey: Self.ignoredKey)
+        replan(trades)
     }
 
     func addMatches(trades: TradeStore) {

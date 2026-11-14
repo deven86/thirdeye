@@ -55,7 +55,7 @@ final class DashboardStore {
         }
         let lost = settings.pro.invest ? watch.state.rows.filter { watch.lostUptrend.contains($0.key) }.map(\.symbol) : []
         let inputs = DashboardBuilder.Inputs(
-            trades: trades, prices: priceMap, stops: sync.plan?.stops ?? [], mismatches: sync.plan?.mismatches.count ?? 0,
+            trades: trades, prices: priceMap, stops: sync.plan?.stops ?? [], mismatches: sync.plan?.mismatches.count ?? 0, toCheck: sync.plan?.toCheck.count ?? 0,
             lostUptrend: lost, market: settings.pro.invest ? watch.state.market : nil, upstoxLoggedIn: market.upstoxLoggedIn,
             monitorPaired: monitor.isPaired, monitorOnline: monitor.isOnline || monitor.lastStatusAt == nil,
             listBuys: buys, listDue: due, unsettled: sync.unsettled)

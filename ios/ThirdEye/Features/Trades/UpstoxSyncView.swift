@@ -45,6 +45,7 @@ struct UpstoxSyncView: View {
                     Label("Removed \(sync.removedDuplicates) fill\(sync.removedDuplicates == 1 ? "" : "s") that were counted twice", systemImage: "wand.and.stars")
                         .font(.caption).foregroundStyle(palette.accent)
                 }
+                ForEach(sync.repairs, id: \.self) { Text($0).font(.caption2).foregroundStyle(palette.textSecondary) }
                 if let e = sync.error { Text(e).font(.caption).foregroundStyle(palette.warning) }
                 ForEach(sync.warnings, id: \.self) { Text($0).font(.caption2).foregroundStyle(palette.textSecondary) }
             } footer: {
@@ -92,6 +93,27 @@ struct UpstoxSyncView: View {
                         Text("At Upstox, not in Third Eye")
                     } footer: {
                         Text("Track it to get alerts, the trade watch and the Lock Screen card. Its stop and targets start 5% away as placeholders — set your real ones with Edit plan. “As investment” tracks a long-term holding without a stop or targets: it shows in Portfolio and the monthly investment list decides when to sell.")
+                    }
+                }
+
+                if !plan.toCheck.isEmpty {
+                    Section {
+                        ForEach(plan.toCheck) { c in
+                            VStack(alignment: .leading, spacing: 6) {
+                                fillRow(c.fill, detail: "\(c.isEntry ? "Entry" : "Exit") → \(name(c.tradeID))" + (c.fill.pieces > 1 ? " · \(c.fill.pieces) pieces of one order" : ""))
+                                Text(c.reason).font(.caption).foregroundStyle(palette.warning)
+                                HStack {
+                                    Button("Add anyway") { sync.addChecked(c, trades: trades) }.buttonStyle(.borderless)
+                                    Spacer()
+                                    Button("Ignore", role: .destructive) { sync.ignore(c, trades: trades) }.buttonStyle(.borderless)
+                                }
+                                .font(.callout)
+                            }
+                        }
+                    } header: {
+                        Text("To check — not added")
+                    } footer: {
+                        Text("A fill from Upstox is added on its own only when it brings Third Eye's quantity to what Upstox holds, without passing it. These don't, so they wait for you: “Ignore” when Third Eye already counts these shares (the usual case), “Add anyway” only if it is a buy or sell Third Eye is missing.")
                     }
                 }
 
@@ -201,7 +223,7 @@ struct UpstoxSyncView: View {
                     }
                 }
 
-                if plan.matches.isEmpty && plan.untracked.isEmpty && plan.unmatchedFills.isEmpty && plan.mismatches.isEmpty && plan.waiting.isEmpty && plan.oversized.isEmpty {
+                if plan.matches.isEmpty && plan.toCheck.isEmpty && plan.untracked.isEmpty && plan.unmatchedFills.isEmpty && plan.mismatches.isEmpty && plan.waiting.isEmpty && plan.oversized.isEmpty {
                     Section { Label("Third Eye matches your Upstox account.", systemImage: "checkmark.seal").foregroundStyle(palette.up) }
                 }
             }
@@ -218,6 +240,7 @@ struct UpstoxSyncView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(f.isBuy ? "BUY" : "SELL") \(qty(f.quantity)) \(f.symbol) @ \(px(f.price))").font(.callout.weight(.semibold).monospacedDigit())
             Text("\(f.date.formatted(date: .abbreviated, time: .shortened)) · \(detail)").font(.caption).foregroundStyle(palette.textSecondary)
+            if f.pieces > 1 { Text("\(f.pieces) pieces of one order, joined").font(.caption2).foregroundStyle(palette.textSecondary) }
         }
     }
 }
