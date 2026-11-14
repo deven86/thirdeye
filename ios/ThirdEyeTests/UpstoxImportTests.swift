@@ -237,7 +237,10 @@ struct UpstoxReconcilerTests {
         let g = UpstoxReconciler.group([piece("a", 3), piece("b", 57, price: 3051), piece("c", 31), piece("z", 5, order: "O2")])
         #expect(g.count == 2)
         let one = try #require(g.first { $0.orderID == "O1" })
-        #expect(one.quantity == 91 && one.pieces == 3 && Set(one.pieceIDs) == ["upstox:a", "upstox:b", "upstox:c"])
+        #expect(one.quantity == 91)
+        #expect(one.pieces == 3)
+        let ids: Set<String> = ["upstox:a", "upstox:b", "upstox:c"]
+        #expect(Set(one.pieceIDs) == ids)
         let expected: Double = (3.0 * 3050 + 57.0 * 3051 + 31.0 * 3050) / 91.0
         #expect(abs(one.price - expected) < 1e-9)
     }
