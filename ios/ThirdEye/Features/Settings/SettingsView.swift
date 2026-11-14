@@ -67,6 +67,8 @@ struct SettingsView: View {
 
             SteadyMixSettingsSection()
 
+            MarketPulseSettingsSection()
+
             Section("Markets") {
                 NavigationLink {
                     MarketDataSettingsView()
