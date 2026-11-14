@@ -13,7 +13,7 @@ import Observation
 
 /// One part of the mix.
 nonisolated struct MixPart: Hashable, Sendable, Identifiable {
-    nonisolated enum Role: String, Sendable { case gold, liquid }
+    nonisolated enum Role: String, Sendable { case gold, liquid, us }
     var id: String { symbol }
     /// NSE symbol.
     var symbol: String
@@ -22,7 +22,13 @@ nonisolated struct MixPart: Hashable, Sendable, Identifiable {
     /// Share of the mix, 0…1.
     var target: Double
 
-    var title: String { role == .gold ? "Gold" : "Liquid" }
+    var title: String {
+        switch role {
+        case .gold: "Gold"
+        case .liquid: "Liquid"
+        case .us: "US shares"
+        }
+    }
 }
 
 /// What you hold of one part at Upstox (holdings and today's buys added up).
@@ -112,14 +118,28 @@ nonisolated struct MixReview: Codable, Hashable, Sendable, Identifiable {
 
 nonisolated enum SteadyMix {
     /// Rule version: a change to the parts, targets or band gets a new one.
-    static let version = "m1-2026-11-13"
+    static var version: String { includeUS ? "m2-2026-11-14" : "m1-2026-11-13" }
 
     /// Both trade on NSE and are plain exchange-traded funds: about ₹290 crore and ₹260 crore a day in the
     /// 60 sessions to 13 Nov 2026. The liquid one has a growth NAV (no daily dividend units).
-    static let parts: [MixPart] = [
+    static let baseParts: [MixPart] = [
         MixPart(symbol: "GOLDBEES", name: "Nippon India ETF Gold BeES", role: .gold, target: 0.5),
         MixPart(symbol: "LIQUIDCASE", name: "Zerodha Nifty 1D Rate Liquid ETF", role: .liquid, target: 0.5),
     ]
+
+    /// With US shares (Settings → Steady mix → "Add US shares"): 40 / 40 / 20. Nasdaq 100 through an NSE ETF.
+    /// It barely moves with the stock list (monthly correlation 0.23) or with gold (0.02). Tested 2012–Nov 2026.
+    static let usParts: [MixPart] = [
+        MixPart(symbol: "GOLDBEES", name: "Nippon India ETF Gold BeES", role: .gold, target: 0.4),
+        MixPart(symbol: "LIQUIDCASE", name: "Zerodha Nifty 1D Rate Liquid ETF", role: .liquid, target: 0.4),
+        MixPart(symbol: "MON100", name: "Motilal Oswal Nasdaq 100 ETF", role: .us, target: 0.2),
+    ]
+
+    static let usKey = "mix.us"
+    /// Read here (not only in `MixStore`) so the rule, the holdings and the Upstox check agree everywhere.
+    static var includeUS: Bool { UserDefaults.standard.bool(forKey: usKey) }
+
+    static var parts: [MixPart] { includeUS ? usParts : baseParts }
 
     /// Put the mix back to its targets only when a part is further than this from its target. Tested with 0, 3, 5,
     /// 10 and 15 points: 8.3–8.6 % a year in every case; five points meant 0.6 rebalances a year.
@@ -163,7 +183,8 @@ nonisolated enum SteadyMix {
     }
 
     /// The rule. `prices`: symbol → price now. `newMoney`: rupees you want to add today (0 = none).
-    static func plan(holdings: [String: MixHolding], prices: [String: Double], newMoney: Double = 0) -> MixPlan {
+    static func plan(holdings: [String: MixHolding], prices: [String: Double], newMoney: Double = 0,
+                     parts: [MixPart] = SteadyMix.parts) -> MixPlan {
         let money = max(0, newMoney)
         var cost = 0.0
         for p in parts { if let h = holdings[p.symbol] { cost += h.quantity * h.averagePrice } }
@@ -213,7 +234,9 @@ nonisolated enum SteadyMix {
             // Outside the band: all the way back to the targets (new money included).
             state = .rebalance
             for p in parts { move[p.symbol] = p.target * (total + money) - (value[p.symbol] ?? 0) }
-            headline = "\(goldLine) — outside \(low)–\(high). Put it back to half and half: sell the bigger side and buy the smaller side on the same day."
+            headline = parts.count == 2
+                ? "\(goldLine) — outside \(low)–\(high). Put it back to half and half: sell the bigger side and buy the smaller side on the same day."
+                : "A part is more than \(pct(band)) away from its target. Put all three back to their targets on the same day: sell what is above, buy what is below."
         } else if money > 0 {
             // New money (or the first purchase): it goes where the mix is short. Nothing is sold.
             state = total > 0 ? .add : .start
@@ -223,10 +246,12 @@ nonisolated enum SteadyMix {
             for p in parts { move[p.symbol] = sum > 0 ? money * (need[p.symbol] ?? 0) / sum : money * p.target }
             headline = total > 0
                 ? "New money goes to the smaller side first, so nothing has to be sold."
-                : "First purchase: half in gold, half in the liquid ETF."
+                : parts.count == 2 ? "First purchase: half in gold, half in the liquid ETF."
+                : "First purchase: " + parts.map { "\(pct($0.target)) \($0.title.lowercased())" }.joined(separator: ", ") + "."
         } else {
             state = .steady
-            headline = "\(goldLine) — inside \(low)–\(high). Do nothing this month."
+            headline = parts.count == 2 ? "\(goldLine) — inside \(low)–\(high). Do nothing this month."
+                : "Every part is within \(pct(band)) of its target. Do nothing this month."
         }
 
         var lines: [MixLine] = []
@@ -286,7 +311,20 @@ nonisolated enum SteadyMix {
     }
 
     /// What the test found, shown with the rule so the numbers are never quoted without their limits.
-    static let tested: [(String, String)] = [
+    static var tested: [(String, String)] { includeUS ? testedUS : testedBase }
+
+    /// Gold 40 · liquid 40 · US 20 against gold 50 · liquid 50 in the same test (monthly check, 5-point band, charges;
+    /// the liquid side from LIQUIDBEES, so both are lower than the 8.5 % above, which assumed an overnight rate).
+    static let testedUS: [(String, String)] = [
+        ("Return a year, 2012–Nov 2026", "11.0% against 7.2% for gold and liquid alone in the same test, before tax"),
+        ("Worst fall", "−8.2% (gold and liquid alone: −9.3%)"),
+        ("Worst 12 months", "−2.3% (gold and liquid alone: −6.0%)"),
+        ("Each five years", "6.6% · 11.3% · 15.1% a year (alone: 1.8% · 6.7% · 13.4%)"),
+        ("Rebalances", "about one a year"),
+        ("US part on its own", "fell 26% in 2022; moves with the stock list 0.23, with gold 0.02"),
+    ]
+
+    static let testedBase: [(String, String)] = [
         ("Return a year, 2012–Nov 2026", "8.5% (7.4% after tax at the 30% slab)"),
         ("Worst fall", "−7.3%"),
         ("Worst 12 months", "−4.3%"),
@@ -309,6 +347,11 @@ final class MixStore {
     private enum Key {
         static let enabled = "mix.enabled"
         static let shareTarget = "mix.shareTarget"
+    }
+
+    /// Third part: US shares (MON100). Changes the targets to 40 / 40 / 20.
+    var includeUS: Bool {
+        didSet { UserDefaults.standard.set(includeUS, forKey: SteadyMix.usKey) }
     }
 
     /// Settings → Steady mix. Off: no screen, no Portfolio card, nothing read.
@@ -337,6 +380,7 @@ final class MixStore {
 
     init() {
         enabled = UserDefaults.standard.bool(forKey: Key.enabled)
+        includeUS = UserDefaults.standard.bool(forKey: SteadyMix.usKey)
         shareTarget = UserDefaults.standard.integer(forKey: Key.shareTarget)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

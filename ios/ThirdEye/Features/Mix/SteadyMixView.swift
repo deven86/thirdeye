@@ -17,6 +17,10 @@ struct SteadyMixSettingsSection: View {
             }
             .onChange(of: mix.enabled) { _, _ in mix.claim(sync: upstoxSync, trades: trades) }
             if mix.enabled {
+                Toggle(isOn: $mix.includeUS.animation()) {
+                    Label("Add US shares (MON100, 20%)", systemImage: "globe.americas")
+                }
+                .onChange(of: mix.includeUS) { _, _ in mix.claim(sync: upstoxSync, trades: trades) }
                 NavigationLink {
                     SteadyMixView()
                 } label: {
@@ -30,9 +34,11 @@ struct SteadyMixSettingsSection: View {
         } header: {
             Text("Steady mix")
         } footer: {
-            Text(mix.enabled
-                 ? "A second strategy beside the stock list: half in a gold ETF, half in a liquid ETF, checked once a month. Code only — no AI and no cost. It reads the two ETFs from your Upstox holdings, shows them on Portfolio, and changes nothing else. Turn it off at any time."
-                 : "Off — Third Eye works exactly as before. Turn on for a second, slower strategy (gold ETF + liquid ETF) that was tested to move differently from the stock list.")
+            Text(!mix.enabled
+                 ? "Off — Third Eye works exactly as before. Turn on for a second, slower strategy (gold ETF + liquid ETF) that was tested to move differently from the stock list."
+                 : mix.includeUS
+                 ? "A second strategy beside the stock list: 40% gold ETF, 40% liquid ETF, 20% Nasdaq 100 ETF (MON100), checked once a month. In the test the US part raised the return without deepening the falls. MON100 can trade above its real value — the screen explains. Code only, no AI; it reads the three ETFs from your Upstox holdings and changes nothing else."
+                 : "A second strategy beside the stock list: half in a gold ETF, half in a liquid ETF, checked once a month. Code only — no AI and no cost. It reads the two ETFs from your Upstox holdings, shows them on Portfolio, and changes nothing else. Turn it off at any time.")
         }
     }
 }
@@ -255,7 +261,13 @@ struct SteadyMixView: View {
     private var rulesSection: some View {
         Section("Read this first") {
             note("This is the brake, not a second engine. It is meant to hold its value when shares fall, not to grow fast. Third Eye is a personal analytical tool, not investment advice.")
-            note("The rule: half in \(SteadyMix.parts[0].symbol), half in \(SteadyMix.parts[1].symbol). Look once a month, on the day you rebuild the stock list. Do nothing while gold is between 45% and 55% of the mix. Outside that, put it back to half and half. New money goes to the smaller side.")
+            if mix.includeUS {
+                note("The rule: 40% GOLDBEES, 40% LIQUIDCASE, 20% MON100. Look once a month, on the day you rebuild the stock list. Do nothing while every part is within 5 points of its target. Outside that, put all three back. New money goes to what is furthest below its target.")
+                note("MON100 holds the 100 largest Nasdaq companies, bought in rupees, so it also moves with the dollar. It often trades ABOVE its real value (NAV) because Indian funds have a limit on overseas investing — in 2024 the gap was large for months. Before buying, compare the price with the iNAV Upstox shows on the ETF's page; if it is more than about 2% higher, buy less or wait.")
+                note("Tax on an ETF that invests abroad is not the same as on Indian shares and has changed several times. Check the current treatment with your CA before putting in a large amount.")
+            } else {
+                note("The rule: half in \(SteadyMix.parts[0].symbol), half in \(SteadyMix.parts[1].symbol). Look once a month, on the day you rebuild the stock list. Do nothing while gold is between 45% and 55% of the mix. Outside that, put it back to half and half. New money goes to the smaller side.")
+            }
             note("Gold can stand still for years: from 2013 to 2016 this mix made 2.4% a year, less than a fixed deposit. Gold also rose about 71% in 2025, so a first purchase now comes after a large rise. Buying in several parts over some months is a common way to soften that; it was not part of the test.")
             note("Tax, by the rules for 2026-27 (check with your chartered accountant): gold ETF units sold within 12 months are taxed at your slab rate, later at 12.5%. Gains on the liquid ETF are taxed at your slab rate whenever you sell. Rebalancing rarely keeps both small.")
             note("Both are exchange-traded funds regulated by SEBI and bought on NSE like a share. An ETF can trade a little above or below the value of what it holds — use a limit order, not a market order. Each Upstox order costs about ₹24 with GST.")
@@ -283,7 +295,7 @@ struct SteadyMixView: View {
 
     private func label(_ state: String) -> String {
         switch MixPlan.State(rawValue: state) {
-        case .rebalance: "put back to half and half"
+        case .rebalance: mix.includeUS ? "put back to the targets" : "put back to half and half"
         case .start: "first purchase"
         case .half: "second side bought"
         case .add: "money added"

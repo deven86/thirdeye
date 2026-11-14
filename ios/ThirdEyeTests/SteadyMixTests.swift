@@ -175,4 +175,36 @@ struct SteadyMixTests {
         #expect(advice.holdings.allSatisfy { $0.advice.action == .outside }, "never BUY, HOLD or SELL from the stock rule")
         #expect(InvestmentWatchStore.holdings(trades: [], list: list, held: heldShares).isEmpty)
     }
+
+    // MARK: US shares (0.25.0)
+
+    @Test func usPartsAreFortyFortyTwenty() {
+        #expect(SteadyMix.usParts.map(\.symbol) == ["GOLDBEES", "LIQUIDCASE", "MON100"])
+        #expect(SteadyMix.usParts.map(\.target) == [0.4, 0.4, 0.2])
+        #expect(abs(SteadyMix.usParts.reduce(0) { $0 + $1.target } - 1) < 1e-12)
+        #expect(SteadyMix.usParts.last?.title == "US shares")
+    }
+
+    @Test func withUSTheRuleUsesAllThree() {
+        let prices = ["GOLDBEES": 100.0, "LIQUIDCASE": 100.0, "MON100": 100.0]
+        // First purchase of ₹1,00,000: 400 / 400 / 200 units.
+        let start = SteadyMix.plan(holdings: [:], prices: prices, newMoney: 100_000, parts: SteadyMix.usParts)
+        #expect(start.state == .start)
+        #expect(start.lines.map(\.units) == [400, 400, 200])
+        // Holding gold and liquid only: buy the US part up to its 20 %, sell nothing.
+        let half = SteadyMix.plan(holdings: held(gold: 400, liquid: 400), prices: prices, parts: SteadyMix.usParts)
+        #expect(half.state == .half && line(half, "MON100").action == .buy && line(half, "MON100").units == 200)
+        #expect(line(half, "GOLDBEES").action == .hold)
+        // US grown to 30 % (10 points over): put all three back.
+        var h = held(gold: 350, liquid: 350)
+        h["MON100"] = MixHolding(symbol: "MON100", instrumentKey: "NSE_EQ|INF247L01AP3", quantity: 300, averagePrice: 100, lastPrice: nil)
+        let reb = SteadyMix.plan(holdings: h, prices: prices, parts: SteadyMix.usParts)
+        #expect(reb.state == .rebalance && line(reb, "MON100").action == .sell && line(reb, "MON100").units == 100)
+        #expect(line(reb, "GOLDBEES").units == 50 && line(reb, "LIQUIDCASE").units == 50)
+        // Within 5 points everywhere: nothing.
+        var ok = held(gold: 420, liquid: 380)
+        ok["MON100"] = MixHolding(symbol: "MON100", instrumentKey: "NSE_EQ|INF247L01AP3", quantity: 200, averagePrice: 100, lastPrice: nil)
+        #expect(SteadyMix.plan(holdings: ok, prices: prices, parts: SteadyMix.usParts).state == .steady)
+    }
 }
+
