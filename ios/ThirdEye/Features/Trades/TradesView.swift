@@ -15,6 +15,11 @@ struct TradesView: View {
                        : store.trades(tab)
     }
 
+    private var partlyClosed: [Trade] {
+        store.trades.filter { TradeMath.partial($0) != nil }
+            .sorted { ($0.fills.filter { $0.kind == .exit }.map(\.date).max() ?? .distantPast) > ($1.fills.filter { $0.kind == .exit }.map(\.date).max() ?? .distantPast) }
+    }
+
     var body: some View {
         List { Group {
             Section {
@@ -27,15 +32,30 @@ struct TradesView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             }
-            if tab == .closed { JournalStats(trades: store.trades) }
-            if visible.isEmpty {
+            if tab == .closed {
+                JournalStats(trades: store.trades)
+                if !partlyClosed.isEmpty {
+                    Section {
+                        ForEach(partlyClosed) { t in
+                            NavigationLink(value: t.id) { PartialRow(trade: t) }
+                        }
+                    } header: {
+                        Text("Partly closed (\(partlyClosed.count))")
+                    } footer: {
+                        Text("Some shares sold, the rest still held. The amount is what the sold shares made after their charges. The trade moves to Closed when the last share is sold; until then it also stays under Open.")
+                    }
+                }
+            }
+            if visible.isEmpty && !(tab == .closed && !partlyClosed.isEmpty) {
                 ContentUnavailableView(emptyTitle, systemImage: "tray", description: Text(emptyText))
                     .listRowBackground(Color.clear)
-            } else {
+            } else if !visible.isEmpty {
                 Section {
                     ForEach(visible) { t in
                         NavigationLink(value: t.id) { TradeRow(trade: t, price: prices.price(t.instrument)) }
                     }
+                } header: {
+                    if tab == .closed && !partlyClosed.isEmpty { Text("Fully closed") }
                 }
             }
         }.skinRows()
@@ -128,6 +148,36 @@ struct TradeRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// A trade with some shares sold and the rest held: what was sold, at what price, and what it made.
+struct PartialRow: View {
+    @Environment(\.palette) private var palette
+    let trade: Trade
+
+    var body: some View {
+        if let p = TradeMath.partial(trade) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(trade.instrument.fullSymbol).font(.body.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 4)
+                    Text(money(p.booked, trade.instrument.currency, signed: true))
+                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(p.booked >= 0 ? palette.up : palette.down)
+                        .lineLimit(1).fixedSize()
+                }
+                HStack(spacing: 5) {
+                    Chip(text: trade.instrument.exchangeBadge, color: palette.textSecondary)
+                    Chip(text: trade.side.uppercased(), color: trade.isLong ? palette.up : palette.down)
+                    Chip(text: "Partly closed", color: palette.accent)
+                    if trade.mode == .paper { Chip(text: "Paper", color: palette.neutral) }
+                }
+                Text("Sold \(GTTAdvisor.q(p.sold)) at \(plainPrice(p.averageExit)) · \(GTTAdvisor.q(p.held)) still held")
+                    .font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+            }
+            .padding(.vertical, 2)
+        }
     }
 }
 

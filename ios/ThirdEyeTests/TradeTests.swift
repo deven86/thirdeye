@@ -89,4 +89,18 @@ struct TradeMathTests {
         #expect(abs((inr.averageR ?? 0) - 0.3) < 1e-9) // (1.6 + −1) / 2
         #expect(TradeMath.stats([win, loss, real], mode: .real)["INR"]?.totalPnL == 200)
     }
+
+    @Test func partlyClosedTrade() throws {
+        // 10 @ 100 (fees 20); sold 3 @ 105 (fees 15) → 3 × 5 = 15 − 15 − 20 × 0.3 = −6. 7 still held.
+        let t = trade(fills: [f(.entry, 100, 10, fees: 20), f(.exit, 105, 3, fees: 15, tp: 1)])
+        let p = try #require(TradeMath.partial(t))
+        #expect(p.sold == 3)
+        #expect(p.held == 7)
+        #expect(p.averageExit == 105)
+        #expect(abs(p.booked - (-6)) < 1e-9)
+        // Nothing sold, or everything sold: not partly closed.
+        #expect(TradeMath.partial(trade(fills: [f(.entry, 100, 10)])) == nil)
+        #expect(TradeMath.partial(trade(fills: [f(.entry, 100, 10), f(.exit, 105, 10)])) == nil)
+    }
+
 }

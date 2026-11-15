@@ -195,6 +195,28 @@ nonisolated enum TradeMath {
         var averageR: Double? { rCount > 0 ? rSum / Double(rCount) : nil }
     }
 
+    /// A trade that has sold part of its shares and still holds the rest (0.26.0).
+    nonisolated struct Partial: Equatable {
+        var sold: Double
+        var held: Double
+        var averageExit: Double
+        /// The sold part's result: its exit fees and its share of the entry fees taken off.
+        var booked: Double
+    }
+
+    static func partial(_ t: Trade) -> Partial? {
+        guard t.status == .open else { return nil }
+        let s = summary(t, lastPrice: nil)
+        guard s.exitQuantity > 1e-9, s.openQuantity > 1e-9, s.entryQuantity > 1e-9,
+              let avgIn = s.averageEntry, let avgOut = s.averageExit else { return nil }
+        let dir: Double = t.isLong ? 1 : -1
+        let entryFees = t.fills.filter { $0.kind == .entry }.reduce(0) { $0 + $1.fees }
+        let exitFees = t.fills.filter { $0.kind == .exit }.reduce(0) { $0 + $1.fees }
+        let booked = dir * (avgOut - avgIn) * s.exitQuantity * t.instrument.contractSize
+            - exitFees - entryFees * min(1, s.exitQuantity / s.entryQuantity)
+        return Partial(sold: s.exitQuantity, held: s.openQuantity, averageExit: avgOut, booked: booked)
+    }
+
     /// Per currency (never mixed), per mode.
     static func stats(_ trades: [Trade], mode: TradeMode) -> [String: Stats] {
         var out: [String: Stats] = [:]
