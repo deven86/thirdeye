@@ -82,6 +82,11 @@ struct GTTAndReviewTests {
                                                  "quantity": 0, "t1_quantity": 17, "average_price": 2047.87, "last_price": 2146.7]]]
         let h = UpstoxPortfolioClient.parseHoldings(holdings)
         #expect(h.count == 1 && h[0].quantity == 17 && h[0].t1Quantity == 17)
+        // `quantity` is the total with the T1 shares in it: 1,950 bought on Friday are 1,950 on Monday, not 3,900.
+        let monday: [String: Any] = ["data": [["instrument_token": "NSE_EQ|INE669E01016", "trading_symbol": "IDEA", "exchange": "NSE",
+                                               "quantity": 1950, "t1_quantity": 1950, "average_price": 12.58, "last_price": 12.53]]]
+        let m = UpstoxPortfolioClient.parseHoldings(monday)
+        #expect(m.count == 1 && m[0].quantity == 1950 && m[0].t1Quantity == 1950)
         let today = BrokerPosition(instrumentKey: "NSE_EQ|INE372A01015", symbol: "APARINDS", exchange: "NSE", quantity: 3, averagePrice: 14_596,
                                    lastPrice: nil, pnl: nil, product: "D", source: "position")
         let snap = BrokerSnapshot(fills: [], positions: h + [today], stops: [], warnings: [])

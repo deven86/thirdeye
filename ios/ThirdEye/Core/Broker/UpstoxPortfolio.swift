@@ -251,10 +251,13 @@ nonisolated struct UpstoxPortfolioClient: Sendable {
 
     static func parseHoldings(_ data: Any) -> [BrokerPosition] {
         rows(data).compactMap { r in
-            // Shares bought on the last trading day sit in t1_quantity until they settle (Upstox shows "Qty 0 · T1 17").
+            // Shares bought on the last trading day are also reported in t1_quantity until they settle (Upstox's app
+            // shows "Qty 0 · T1 17"). Upstox documents `quantity` as the total holding, T1 included, so the two are not
+            // added: that counted Friday's buys twice on Monday (IDEA 3,900 for 1,950, 0.27.0). The larger of the two
+            // is right whether or not a reply leaves the T1 shares out of `quantity`.
             let t1 = max(0, num(r["t1_quantity"]) ?? 0)
             guard let key = str(r, "instrument_token", "instrument_key") else { return nil }
-            let q = max(0, num(r["quantity"]) ?? 0) + t1
+            let q = max(max(0, num(r["quantity"]) ?? 0), t1)
             guard q > 0 else { return nil }
             return BrokerPosition(instrumentKey: key, symbol: str(r, "trading_symbol", "tradingsymbol") ?? key, exchange: str(r, "exchange") ?? "",
                                   quantity: q, averagePrice: ["average_price", "last_price", "close_price"].lazy.compactMap { num(r[$0]) }.first { $0 > 0 } ?? 0,
