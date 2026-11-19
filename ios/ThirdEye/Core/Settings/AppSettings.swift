@@ -26,6 +26,8 @@ final class AppSettings {
         static let maxOpenRiskPercent = "settings.maxOpenRiskPercent"
         static let skippedStages = "settings.skippedStagesByProfile"
         static let autoAIReview = "settings.autoAIReview"
+        static let aiMondaysOnly = "settings.aiMondaysOnly"
+        static let topMoversAI = "settings.topMoversAI"
         static let watchNotifications = "settings.watchNotifications"
         static let autoImportUpstox = "settings.autoImportUpstox"
         static let skin = "settings.skin"
@@ -140,6 +142,17 @@ final class AppSettings {
     /// Trade watch: ask the AI to re-check an open trade automatically when its parameters change.
     var autoAIReview: Bool {
         didSet { defaults.set(autoAIReview, forKey: Keys.autoAIReview) }
+    }
+
+    /// Less AI (0.28.0): automatic AI re-checks run at most once a week per trade, on Monday (IST).
+    /// The buttons that ask the AI on purpose are not affected.
+    var aiMondaysOnly: Bool {
+        didSet { defaults.set(aiMondaysOnly, forKey: Keys.aiMondaysOnly) }
+    }
+
+    /// Top movers: explain the day's three biggest gainers with one AI call (web search). Off = the list only, free.
+    var topMoversAI: Bool {
+        didSet { defaults.set(topMoversAI, forKey: Keys.topMoversAI) }
     }
 
     /// Upstox: add fills that match a Third Eye trade automatically.
@@ -293,6 +306,8 @@ final class AppSettings {
         maxOpenRiskPercent = openCap > 0 ? openCap : 6
         skippedStagesByProfile = defaults.dictionary(forKey: Keys.skippedStages) as? [String: [Int]] ?? [:]
         autoAIReview = defaults.object(forKey: Keys.autoAIReview) as? Bool ?? true
+        aiMondaysOnly = defaults.object(forKey: Keys.aiMondaysOnly) as? Bool ?? true
+        topMoversAI = defaults.object(forKey: Keys.topMoversAI) as? Bool ?? true
         watchNotifications = defaults.object(forKey: Keys.watchNotifications) as? Bool ?? true
         autoImportUpstox = defaults.object(forKey: Keys.autoImportUpstox) as? Bool ?? true
         skin = Skin(rawValue: defaults.string(forKey: Keys.skin) ?? "") ?? .none

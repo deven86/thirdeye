@@ -492,7 +492,7 @@ extension TradeDetailView {
             Text("AI re-check")
         } footer: {
             Text(settings.autoAIReview
-                 ? "Runs by itself (at most every \(Int(TradeGuardian.aiCooldown(tf) / 3600)) h) when the watch finds an important change, using your Balanced model — about $0.01–0.05 each. Its advice is checked in code: it can never widen your stop or add to a losing trade."
+                 ? (settings.aiMondaysOnly ? "Runs by itself at most once a week, on Monday (Less AI is on)," : "Runs by itself (at most every \(Int(TradeGuardian.aiCooldown(tf) / 3600)) h)") + " when the watch finds an important change, using your Balanced model — about $0.01–0.05 each. Its advice is checked in code: it can never widen your stop or add to a losing trade."
                  : "Automatic AI re-checks are off (Settings). Tap to run one — about $0.01–0.05 on your Balanced model.")
         }
 

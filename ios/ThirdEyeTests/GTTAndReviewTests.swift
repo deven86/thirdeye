@@ -184,4 +184,17 @@ struct GTTAndReviewTests {
         #expect(r.rules.first { $0.id == "moved" }?.state == .watch)
         #expect(!r.broken.contains { $0.id == "moved" })
     }
+
+    @Test func lessAIRunsOnlyOnMonday() throws {
+        let cal = MarketClock.ist
+        func at(_ d: Int, _ h: Int) -> Date { cal.date(from: DateComponents(year: 2026, month: 11, day: d, hour: h))! }
+        let longAgo = at(1, 10)
+        // Thursday 19 Nov: no automatic AI with Less AI on; the usual 12-hour cooldown without it.
+        #expect(!TradeGuardian.autoAIAllowed(mondaysOnly: true, lastAI: longAgo, cooldown: 12 * 3600, now: at(19, 16)))
+        #expect(TradeGuardian.autoAIAllowed(mondaysOnly: false, lastAI: longAgo, cooldown: 12 * 3600, now: at(19, 16)))
+        // Monday 23 Nov: once; not again the same Monday.
+        #expect(TradeGuardian.autoAIAllowed(mondaysOnly: true, lastAI: longAgo, cooldown: 12 * 3600, now: at(23, 10)))
+        #expect(!TradeGuardian.autoAIAllowed(mondaysOnly: true, lastAI: at(23, 10), cooldown: 12 * 3600, now: at(23, 16)))
+    }
+
 }

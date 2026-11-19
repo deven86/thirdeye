@@ -68,6 +68,9 @@ struct TopMoversView: View {
                 Toggle(isOn: $settings.topMovers) {
                     Label("Scan every trading day after 15:40", systemImage: "clock.badge.checkmark")
                 }
+                Toggle(isOn: $settings.topMoversAI) {
+                    Label("Explain with AI", systemImage: "sparkles")
+                }
                 Button {
                     Task { await movers.run(market: market, settings: settings) }
                 } label: {
@@ -79,7 +82,7 @@ struct TopMoversView: View {
                     ShareLink(item: url) { Label("Export all days (CSV)", systemImage: "square.and.arrow.up") }
                 }
             } footer: {
-                Text("One AI call with web search a day (about $0.05–0.10 on the Balanced model). The scan runs while the app is open; before 15:30 \"Scan now\" shows the gainers so far. The CSV has date, rank, symbol, change, prices, category, reason and sources.")
+                Text((settings.topMoversAI ? "One AI call with web search a day (about $0.05–0.10 on the Balanced model)." : "AI is off: the gainers are listed free, without reasons.") + " The scan runs while the app is open; before 15:30 \"Scan now\" shows the gainers so far. The CSV has date, rank, symbol, change, prices, category, reason and sources.")
             }
             ForEach(movers.days) { day in
                 Section {

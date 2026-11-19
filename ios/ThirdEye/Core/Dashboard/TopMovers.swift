@@ -134,7 +134,9 @@ final class TopMoversStore {
         let today = DashboardStore.today()
         var day = TopMoversDay(day: today, at: Date(), universe: universe.title, scanned: changes.count, movers: movers)
 
-        if let ref = settings.tierAssignments[.balanced] ?? settings.tierAssignments[.fast],
+        if !settings.topMoversAI {
+            day.aiNote = "AI reasons are off (Top movers → \"Explain with AI\"), so this list cost nothing."
+        } else if let ref = settings.tierAssignments[.balanced] ?? settings.tierAssignments[.fast],
            let key = try? KeychainStore().get(ref.provider.keychainAccount) {
             let request = AIRequest(system: TopMoversLogic.system, user: TopMoversLogic.user(movers, day: today), maxTokens: 1500,
                                     webSearch: true, maxSearches: 4)

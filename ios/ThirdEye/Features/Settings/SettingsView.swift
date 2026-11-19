@@ -100,10 +100,28 @@ struct SettingsView: View {
                 Toggle(isOn: $settings.autoAIReview) {
                     Label("AI re-checks automatically", systemImage: "sparkles")
                 }
+                Toggle(isOn: $settings.aiMondaysOnly) {
+                    Label("Less AI: Mondays only", systemImage: "calendar.badge.clock")
+                }
+                .disabled(!settings.autoAIReview)
             } header: {
                 Text("Trade watch")
             } footer: {
-                Text("While Third Eye is open, each open trade's reasons (trend, swings, momentum, volatility, key level) are re-checked against the chart. When something important changes, the AI re-reads the trade (Balanced model, about $0.01–0.05) and you get a notification.")
+                Text("While Third Eye is open, each open trade's reasons (trend, swings, momentum, volatility, key level) are re-checked against the chart for free, and you get a notification when something important changes. The AI re-reads the trade only then (Balanced model, about $0.01–0.05). " + (settings.aiMondaysOnly ? "Less AI is on: at most once a week per trade, on Monday. The \"Ask AI to re-check now\" button still works any day." : "Less AI is off: up to every 12 hours per trade.") + " The monthly investment list uses no AI unless you tap Check fundamentals or Full analysis.")
+            }
+
+            Section {
+                Toggle(isOn: $settings.topMovers) {
+                    Label("Top movers scan every trading day", systemImage: "chart.line.uptrend.xyaxis")
+                }
+                Toggle(isOn: $settings.topMoversAI) {
+                    Label("Explain top movers with AI", systemImage: "sparkles")
+                }
+                .disabled(!settings.topMovers)
+            } header: {
+                Text("Top movers")
+            } footer: {
+                Text(settings.topMoversAI ? "One AI call with web search a day explains why the three biggest gainers moved (about $0.05–0.10)." : "AI is off: the three biggest gainers are still listed every day, free, without the reasons.")
             }
 
             Section {

@@ -24,6 +24,14 @@ final class TradeGuardian {
         tf.isIntraday ? 2 * 3600 : 12 * 3600
     }
 
+    /// Whether an automatic AI re-check may run now. With "Less AI" on: only on a Monday (IST), and only once that
+    /// Monday per trade; otherwise the usual cooldown since the last AI answer.
+    nonisolated static func autoAIAllowed(mondaysOnly: Bool, lastAI: Date, cooldown: TimeInterval, now: Date = Date()) -> Bool {
+        guard mondaysOnly else { return now.timeIntervalSince(lastAI) >= cooldown }
+        let cal = MarketClock.ist
+        return cal.component(.weekday, from: now) == 2 && lastAI < cal.startOfDay(for: now)
+    }
+
     /// Checks every open trade whose interval has passed. Called when the app becomes active, every few
     /// minutes while it is open, and from background refresh (no AI there — too slow for the time iOS allows).
     func checkDue(trades: TradeStore, market: MarketStore, analyses: AnalysisStore, settings: AppSettings,
@@ -72,7 +80,7 @@ final class TradeGuardian {
         let news = TradeWatch.isNews(result, previous: previous)
         let lastAI = t0.lastAIReview?.at ?? .distantPast
         let autoAI = allowAutoAI && settings.autoAIReview && news && result.status != .intact
-            && Date().timeIntervalSince(lastAI) >= Self.aiCooldown(tf)
+            && Self.autoAIAllowed(mondaysOnly: settings.aiMondaysOnly, lastAI: lastAI, cooldown: Self.aiCooldown(tf))
         if askAI || autoAI {
             reviewing.insert(id)
             let ref = settings.tierAssignments[.balanced] ?? settings.tierAssignments[.fast]
