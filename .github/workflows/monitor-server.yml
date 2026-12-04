@@ -1,0 +1,50 @@
+name: Monitor server
+
+# Tests the Go monitor, builds it for Linux and installs or updates it on the Lightsail server
+# (the same server as the iTeam relay). Needs secrets SERVER_HOST (server IP or domain) and
+# SERVER_SSH_KEY (the Lightsail private key, the same file as iTeam's RELAY_SSH_KEY).
+# Optional: APNS_KEY_ID + APNS_P8 (Apple push key) if the server has none yet.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Test
+        working-directory: monitor
+        run: go vet ./... && go test -count=1 ./...
+      - name: Build
+        working-directory: monitor
+        run: |
+          V=$(cat VERSION)
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$V" \
+              -o ../out/thirdeye-monitor-linux-$arch .
+          done
+          cp ../deploy/monitor-server/install.sh ../out/
+      - name: Install on the server
+        env:
+          HOST: ${{ secrets.SERVER_HOST }}
+          KEY: ${{ secrets.SERVER_SSH_KEY }}
+          APNS_KEY_ID: ${{ secrets.APNS_KEY_ID }}
+          APNS_P8: ${{ secrets.APNS_P8 }}
+        run: |
+          test -n "$HOST" && test -n "$KEY" || { echo "Add the SERVER_HOST and SERVER_SSH_KEY secrets first"; exit 1; }
+          install -m 600 /dev/null key && printf '%s\n' "$KEY" > key
+          if [ -n "$APNS_KEY_ID" ] && [ -n "$APNS_P8" ]; then
+            install -m 600 /dev/null "out/AuthKey_$APNS_KEY_ID.p8" && printf '%s\n' "$APNS_P8" > "out/AuthKey_$APNS_KEY_ID.p8"
+          fi
+          OPTS="-i key -o StrictHostKeyChecking=accept-new"
+          ssh $OPTS ubuntu@$HOST 'rm -rf /tmp/thirdeye-deploy && mkdir -m 700 /tmp/thirdeye-deploy'
+          scp $OPTS out/* ubuntu@$HOST:/tmp/thirdeye-deploy/
+          ssh $OPTS ubuntu@$HOST 'sudo sh /tmp/thirdeye-deploy/install.sh /tmp/thirdeye-deploy; rc=$?; rm -rf /tmp/thirdeye-deploy; exit $rc'
+          rm -f key out/AuthKey_*.p8
