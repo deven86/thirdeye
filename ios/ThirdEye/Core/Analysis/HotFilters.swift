@@ -120,6 +120,13 @@ nonisolated enum HotFilters {
                       capital: Double?, maxOpenRiskPercent: Double) -> HoldingCheck {
         var h = HoldingCheck(tradeID: t.id, instrument: t.instrument, side: t.side, status: .weakening, detail: "",
                              codeScore: row?.codeScore, baseline: baseline, price: price)
+        if t.isInvestment {
+            // An investment has no stop or target by design: the monthly list decides, not the swing-trade add rules (0.29.0).
+            h.status = .investment
+            h.detail = row?.trend ?? "held by the monthly list's rule"
+            h.addNote = "An investment: the monthly list decides (top 20 and in its uptrend), not this chart check."
+            return h
+        }
         guard let row else {
             h.status = .unknown
             h.detail = "not enough chart history to check"
@@ -128,8 +135,11 @@ nonisolated enum HotFilters {
         let sameSide = row.direction == t.side
         let aboveAverage = row.aboveSMA50 ?? sameSide
         let intact = sameSide && (t.isLong ? aboveAverage : !aboveAverage)
-        h.status = intact ? .intact : .weakening
-        h.detail = intact ? (row.trend ?? "trend still in your direction")
+        // Above the 50-day average while the 50-day is still below the 200-day is a rebound, not an intact uptrend.
+        let rebound = t.isLong && intact && (row.trend?.hasPrefix("rebound") ?? false)
+        h.status = rebound ? .mixed : intact ? .intact : .weakening
+        h.detail = rebound ? "above its 50-day average, but the 50-day is still below the 200-day (a rebound inside a downtrend)"
+            : intact ? (row.trend ?? "trend still in your direction")
             : !sameSide ? "chart now leans \(row.direction == "long" ? "up" : "down") — against your trade"
             : (row.trend ?? "trend losing strength")
 
@@ -154,7 +164,7 @@ nonisolated enum HotFilters {
             if openRisk / capital * 100 >= maxOpenRiskPercent {
                 reasons.append("total open risk is at your \(Int(maxOpenRiskPercent))% cap")
             }
-        } else {
+        } else if reasons.isEmpty {
             reasons.append("set your capital in Settings to check the limits")
         }
         h.addSuggested = reasons.isEmpty
@@ -166,7 +176,7 @@ nonisolated enum HotFilters {
 }
 
 nonisolated struct HoldingCheck: Codable, Hashable, Sendable, Identifiable {
-    nonisolated enum Status: String, Codable, Sendable { case intact, weakening, unknown }
+    nonisolated enum Status: String, Codable, Sendable { case intact, weakening, unknown, mixed, investment }
     var id: UUID { tradeID }
     var tradeID: UUID
     var instrument: Instrument

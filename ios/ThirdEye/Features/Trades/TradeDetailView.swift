@@ -10,6 +10,7 @@ struct TradeDetailView: View {
     @Environment(MonitorStore.self) private var monitor
     @Environment(FollowUps.self) private var followUps
     @Environment(InvestmentStore.self) private var investments
+    @Environment(InvestmentWatchStore.self) private var investWatch
     @Environment(\.palette) private var palette
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -329,15 +330,14 @@ extension TradeDetailView {
     private func investmentVerdict(_ t: Trade) -> some View {
         if let list = investments.latest, list.ranks != nil {
             let key = UpstoxReconciler.productKey(t.instrument.id)
-            let advice = InvestmentBuilder.advice(list, held: [key: t.instrument.symbol], swing: []).holdings.first?.advice
-                ?? InvestmentBuilder.advice(list, held: [key: t.instrument.symbol], swing: []).entries[list.entries.first {
-                    UpstoxReconciler.productKey($0.instrument.id) == key }?.instrument.id ?? ""]
+            let advice: InvestmentAdvice? = InvestmentBuilder.verdict(list, key: key, lostUptrend: investWatch.lostUptrend)
             if let advice {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         switch advice.action {
                         case .hold: Chip(text: "HOLD", color: palette.accent)
                         case .sell: Chip(text: "SELL", color: palette.down)
+                        case .watch: Chip(text: "WATCH", color: palette.warning)
                         default: Chip(text: "NOT ON LIST", color: palette.neutral)
                         }
                         Text("List of \(list.at.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(palette.textSecondary)

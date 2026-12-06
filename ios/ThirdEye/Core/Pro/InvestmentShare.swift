@@ -54,6 +54,7 @@ nonisolated enum InvestmentShare {
         case .full: "LIST FULL"
         case .hold: "HOLD"
         case .sell: "SELL"
+        case .watch: "WATCH"
         case .swing: "SWING TRADE"
         case .outside: "NOT ON LIST"
         }

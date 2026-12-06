@@ -48,13 +48,19 @@ struct DashboardTests {
         #expect(zone.contains { $0.level == .action && $0.id.hasPrefix("zone.") })
     }
 
-    @Test func loginAndBearMarketAreUrgentAndPaperIsIgnored() {
+    @Test func loginAndBearMarketAreImportantNotRedAndPaperIsIgnored() {
         var paper = trade(stop: 10_920)
         paper.mode = .paper
         #expect(DashboardBuilder.items(.init(trades: [paper], prices: [bajaj.id: 10_000], upstoxLoggedIn: true, now: ist(12, 14, 0))).isEmpty)
         let bear = InvestmentWatch.Market(close: 80, sma50: 90, sma200: 95, high: 102)
         let items = DashboardBuilder.items(.init(trades: [trade()], prices: [:], market: bear, upstoxLoggedIn: false, now: ist(12, 14, 0)))
-        #expect(Set(items.filter { $0.level == .urgent }.map(\.id)) == ["market.bear", "login"])
+        #expect(items.filter { $0.level == .urgent }.isEmpty, "red is kept for a stop that is hit, missing or too big")
+        #expect(Set(items.filter { $0.level == .important }.map(\.id)).isSuperset(of: ["market.bear", "login"]))
+        let review = DashboardBuilder.items(.init(trades: [], prices: [:], lostUptrend: ["IDEA"], upstoxLoggedIn: true,
+                                                  listBuys: ["LENSKART"], listSells: ["IDEA", "XYZ"], mixDue: true, now: ist(12, 14, 0)))
+        #expect(review.first { $0.id == "lost.IDEA" }?.level == .important)
+        #expect(review.first { $0.id == "list.buy" }?.title == "Investment list: 2 to sell, 1 to buy")
+        #expect(review.contains { $0.id == "mix" && $0.level == .action })
     }
 
     @Test func marketClockPhases() {

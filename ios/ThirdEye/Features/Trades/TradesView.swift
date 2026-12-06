@@ -10,13 +10,28 @@ struct TradesView: View {
     @State private var tab: TradeStatus = .open
     @State private var pickInstrument = false
 
+    /// All / Real / Paper (0.29.0): offered only while both kinds exist.
+    @AppStorage("trades.show") private var show = "all"
+    private var hasBoth: Bool { store.trades.contains { $0.mode == .paper } && store.trades.contains { $0.mode == .real } }
+    private var shown: [Trade] {
+        guard hasBoth else { return store.trades }
+        switch show {
+        case "real": return store.trades.filter { $0.mode == .real }
+        case "paper": return store.trades.filter { $0.mode == .paper }
+        default: return store.trades
+        }
+    }
+    private func listed(_ status: TradeStatus) -> [Trade] {
+        shown.filter { $0.status == status }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
     private var visible: [Trade] {
-        tab == .closed ? store.trades.filter { $0.status == .closed || $0.status == .cancelled }.sorted { ($0.closedAt ?? $0.updatedAt) > ($1.closedAt ?? $1.updatedAt) }
-                       : store.trades(tab)
+        tab == .closed ? shown.filter { $0.status == .closed || $0.status == .cancelled }.sorted { ($0.closedAt ?? $0.updatedAt) > ($1.closedAt ?? $1.updatedAt) }
+                       : listed(tab)
     }
 
     private var partlyClosed: [Trade] {
-        store.trades.filter { TradeMath.partial($0) != nil }
+        shown.filter { TradeMath.partial($0) != nil }
             .sorted { ($0.fills.filter { $0.kind == .exit }.map(\.date).max() ?? .distantPast) > ($1.fills.filter { $0.kind == .exit }.map(\.date).max() ?? .distantPast) }
     }
 
@@ -24,16 +39,26 @@ struct TradesView: View {
         List { Group {
             Section {
                 Picker("Show", selection: $tab) {
-                    Text("Upcoming (\(store.trades(.upcoming).count))").tag(TradeStatus.upcoming)
-                    Text("Open (\(store.trades(.open).count))").tag(TradeStatus.open)
+                    Text("Upcoming (\(listed(.upcoming).count))").tag(TradeStatus.upcoming)
+                    Text("Open (\(listed(.open).count))").tag(TradeStatus.open)
                     Text("Closed").tag(TradeStatus.closed)
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                if hasBoth {
+                    Picker("Kind", selection: $show) {
+                        Text("All").tag("all")
+                        Text("Real money").tag("real")
+                        Text("Paper").tag("paper")
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
+                }
             }
             if tab == .closed {
-                JournalStats(trades: store.trades)
+                JournalStats(trades: shown)
                 if !partlyClosed.isEmpty {
                     Section {
                         ForEach(partlyClosed) { t in

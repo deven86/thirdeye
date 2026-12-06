@@ -5,6 +5,7 @@ struct PortfolioView: View {
     @Environment(TradeStore.self) private var store
     @Environment(MarketStore.self) private var market
     @Environment(AppSettings.self) private var settings
+    @Environment(MixStore.self) private var mix
     @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var scenePhase
 
@@ -21,6 +22,43 @@ struct PortfolioView: View {
         PortfolioMath.summaries(store.trades, mode: mode, prices: { prices.price($0) }, capital: settings.capital)
     }
 
+    /// The three ways the money is held, in one place (0.29.0).
+    @ViewBuilder
+    private var plansCard: some View {
+        let swing = store.trades.filter { $0.mode == .real && $0.status == .open && !$0.isInvestment }.count
+        let held = store.trades.filter { $0.mode == .real && $0.status == .open && $0.isInvestment }.count
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your plans").font(.headline)
+            if settings.pro.invest {
+                NavigationLink { InvestmentListView() } label: {
+                    planRow("list.star", "Investment list", "\(held) held · strongest 15 of NIFTY 200 · decided on the 1st", link: true)
+                }
+                .buttonStyle(.plain)
+            }
+            if mix.enabled {
+                NavigationLink { SteadyMixView() } label: {
+                    planRow("chart.pie", "Steady mix", mix.isDue ? "Gold, liquid, US shares · monthly check due" : "Gold, liquid, US shares · checked this month", link: true)
+                }
+                .buttonStyle(.plain)
+            }
+            planRow("arrow.left.arrow.right", "Swing trades", "\(swing) open · sold by stop, target or time limit · see the Trades tab", link: false)
+        }
+        .dataCard()
+    }
+
+    private func planRow(_ icon: String, _ title: String, _ detail: String, link: Bool) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundStyle(palette.accent).frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.semibold)).foregroundStyle(palette.textPrimary)
+                Text(detail).font(.caption).foregroundStyle(palette.textSecondary)
+            }
+            Spacer(minLength: 4)
+            if link { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(palette.textSecondary) }
+        }
+        .contentShape(Rectangle())
+    }
+
     var body: some View {
         let sums = summaries
         ScrollView {
@@ -30,6 +68,8 @@ struct PortfolioView: View {
                     Text("Real money").tag(TradeMode.real)
                 }
                 .pickerStyle(.segmented)
+
+                if mode == .real { plansCard }
 
                 if sums.isEmpty {
                     ContentUnavailableView("Nothing here yet", systemImage: "chart.pie",

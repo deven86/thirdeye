@@ -73,6 +73,19 @@ struct HotFiltersTests {
         #expect(bad.status == .weakening)
     }
 
+    @Test func investmentsAndReboundsGetTheirOwnLabels() {
+        // An investment has no stop or target: the swing-trade add rules say nothing about it.
+        let inv = trade(infy).asInvestment()
+        let h = HotFilters.check(inv, row: row(infy, score: 30), price: 101, baseline: 30, trades: [inv], capital: nil, maxOpenRiskPercent: 3)
+        #expect(h.status == .investment && !h.addSuggested && h.addNote?.contains("TP1") == false)
+        // Above the 50-day average with the 50-day below the 200-day is MIXED, not TREND INTACT.
+        var r = row(infy, score: 30)
+        r.trend = "rebound inside a downtrend"
+        let t = trade(infy)
+        let m = HotFilters.check(t, row: r, price: 101, baseline: 30, trades: [t], capital: nil, maxOpenRiskPercent: 3)
+        #expect(m.status == .mixed && m.addNote?.contains("capital") == false, "the capital hint only when nothing else blocks an add")
+    }
+
     @Test func addOnlyForASafeStrongerWinnerWithinLimits() {
         let t = trade(infy, stop: 100, tp1: true)    // TP1 booked, stop at breakeven
         let add = HotFilters.check(t, row: row(infy, score: 40), price: 104, baseline: 30, trades: [t], capital: 250_000, maxOpenRiskPercent: 3)

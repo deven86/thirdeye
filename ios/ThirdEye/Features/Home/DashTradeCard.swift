@@ -7,7 +7,7 @@ struct DashTradeCard: View {
     @Environment(\.glassCards) private var glassCards
     let trade: Trade
     let price: Double?
-    /// HOLD / SELL for an investment, from the list and the daily check.
+    /// HOLD / WATCH / SELL for an investment, from the list and the daily check.
     var investmentLabel: String? = nil
 
     private var cur: String { trade.instrument.currency }
@@ -90,7 +90,7 @@ struct DashTradeCard: View {
         HStack(spacing: 6) {
             if let p = price { Text("Now \(FeatureEngine.plain(p))").font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary) }
             if let label = investmentLabel {
-                Text(label).font(.caption.weight(.bold)).foregroundStyle(label == "SELL" ? palette.down : palette.up)
+                Text(label).font(.caption.weight(.bold)).foregroundStyle(label == "SELL" ? palette.down : label == "WATCH" ? palette.warning : palette.up)
             }
             Spacer(minLength: 4)
             if let r = s.returnPercent {
@@ -103,8 +103,9 @@ struct DashTradeCard: View {
             if let p = price { Text("Value \(money(s.openQuantity * p * trade.instrument.contractSize, cur))") }
         }
         .font(.caption2.monospacedDigit()).foregroundStyle(palette.textSecondary)
-        Text(investmentLabel == "SELL" ? "Out of its uptrend — sell before the next monthly review." :
-             "No stop or target: held while it stays in the top 20 and in its uptrend (checked daily).")
+        Text(investmentLabel == "SELL" ? "The monthly list says sell: outside the top 20, or out of its uptrend at the review."
+             : investmentLabel == "WATCH" ? "Out of its uptrend since the list. Nothing to do today — decide at the monthly review."
+             : "No stop or target: held while it stays in the top 20 and in its uptrend, decided at the monthly review.")
             .font(.caption2).foregroundStyle(palette.textSecondary)
     }
 
@@ -116,7 +117,7 @@ struct DashTradeCard: View {
     }
 
     private var stateColor: Color {
-        guard let p = price, !trade.isInvestment else { return investmentLabel == "SELL" ? palette.down : palette.accent }
+        guard let p = price, !trade.isInvestment else { return investmentLabel == "SELL" ? palette.down : investmentLabel == "WATCH" ? palette.warning : palette.accent }
         switch LiveActivityManager.state(trade, price: p).status {
         case "stop", "nearStop": return palette.down
         case "target": return palette.up

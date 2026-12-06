@@ -15,6 +15,7 @@ struct HomeView: View {
     @Environment(InvestmentStore.self) private var investments
     @Environment(UserProfile.self) private var profile
     @Environment(TopMoversStore.self) private var movers
+    @Environment(MixStore.self) private var mix
     @Environment(\.scenePhase) private var scenePhase
     @State private var resume: Instrument?
 
@@ -107,7 +108,7 @@ struct HomeView: View {
 
     private func refresh() async {
         await dash.refresh(trades: trades.trades, market: market, sync: upstoxSync, watch: investWatch, investments: investments,
-                           monitor: monitor, settings: settings)
+                           monitor: monitor, settings: settings, mixDue: mix.enabled && mix.isDue)
     }
 
     // MARK: Header
@@ -189,6 +190,7 @@ struct HomeView: View {
         case .alerts: AlertsSettingsView()
         case .investments: InvestmentListView()
         case .marketData: MarketDataSettingsView()
+        case .mix: SteadyMixView()
         case .none: EmptyView()
         }
     }
@@ -233,9 +235,17 @@ struct HomeView: View {
 
     // MARK: Trades
 
+    /// The list's word on an investment: HOLD, WATCH (out of its uptrend since the list — decide at the review) or SELL.
     private func investmentLabel(_ t: Trade) -> String? {
         guard t.isInvestment else { return nil }
-        return investWatch.lostUptrend.contains(UpstoxReconciler.productKey(t.instrument.id)) ? "SELL" : "HOLD"
+        let key = UpstoxReconciler.productKey(t.instrument.id)
+        guard let list = investments.latest, list.ranks != nil else { return investWatch.lostUptrend.contains(key) ? "WATCH" : "HOLD" }
+        switch InvestmentBuilder.verdict(list, key: key, lostUptrend: investWatch.lostUptrend).action {
+        case .sell: return "SELL"
+        case .watch: return "WATCH"
+        case .hold: return "HOLD"
+        case .buy, .full, .swing, .outside: return nil
+        }
     }
 
     @ViewBuilder

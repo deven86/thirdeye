@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UserNotifications
 
 // MARK: - Steady mix (0.22.0)
 //
@@ -229,7 +230,7 @@ nonisolated enum SteadyMix {
             state = .half
             let base = heldParts.map { (value[$0.symbol] ?? 0) / $0.target }.max() ?? 0
             for p in parts where qty(p) <= 0 { move[p.symbol] = base * p.target }
-            headline = "You hold only \(heldParts.map { $0.title.lowercased() }.joined(separator: " and ")) so far. Buy the other side to finish the mix."
+            headline = "You hold only \(heldParts.map { $0.title.lowercased() }.joined(separator: " and ")) so far. Buy \(parts.filter { qty($0) <= 0 }.map(\.symbol).joined(separator: " and ")) to finish the mix."
         } else if total > 0, heldParts.count == parts.count, drift > band + 1e-9 {
             // Outside the band: all the way back to the targets (new money included).
             state = .rebalance
@@ -387,6 +388,25 @@ final class MixStore {
         if let data = try? Data(contentsOf: Self.fileURL), let saved = try? decoder.decode([MixReview].self, from: data) {
             reviews = saved.sorted { $0.at > $1.at }
         }
+    }
+
+    static let monthlyID = "mix.monthly"
+
+    /// A reminder at 09:25 on the 1st of every month while the Steady mix is on (0.29.0).
+    static func scheduleMonthly(_ on: Bool) async {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [monthlyID])
+        guard on else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "⚖️ Steady mix: monthly check"
+        content.body = "Open Third Eye → Portfolio → Steady mix and read your Upstox holdings. If every part is within 5 points of its target, do nothing; otherwise the screen shows what to sell and buy."
+        content.sound = .default
+        var when = DateComponents()
+        when.day = 1
+        when.hour = 9
+        when.minute = 25
+        try? await center.add(UNNotificationRequest(identifier: monthlyID, content: content,
+                                                    trigger: UNCalendarNotificationTrigger(dateMatching: when, repeats: true)))
     }
 
     var lastReview: MixReview? { reviews.first }

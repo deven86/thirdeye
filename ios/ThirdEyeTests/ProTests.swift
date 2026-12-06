@@ -664,9 +664,18 @@ struct ProShadowTests {
         #expect(byKey[key(99)] == nil && byKey[key(90)] == nil, "held stocks that are on the list show on the list itself")
         let e = { (n: Int) in a.entries["NSE_EQ|INE\(String(format: "%09d", n))"]?.action }
         #expect(e(99) == .hold && e(90) == .swing)
-        // Three kept (S99, S82, S81) leave 12 places; 13 list stocks are not held, so the last one (S85) waits.
+        // Three kept (S99, S82, S81) and the swing trade in a top-20 stock (S90) take 4 places and leave 11;
+        // 13 list stocks are not held, so the last two (S86, S85) wait.
         #expect(byKey[key(81)] == .hold)
-        #expect(a.entries.values.filter { $0.action == .buy }.count == 12)
-        #expect(e(85) == .full)
+        #expect(a.entries.values.filter { $0.action == .buy }.count == 11)
+        #expect(e(86) == .full && e(85) == .full)
+
+        // This month's changes: the two SELLs stand beside the two strongest BUYs; the rest of the BUYs are free places.
+        let c = InvestmentBuilder.changes(list, advice: a, invested: [key(75): 20_000])
+        #expect(c.sells == 2 && c.buys == 11 && c.swaps.count == 11)
+        #expect(c.swaps[0].sell == "S5" && c.swaps[0].buy == "S98" && c.swaps[0].units == nil)
+        #expect(c.swaps[1].sell == "S75" && c.swaps[1].buy == "S97" && c.swaps[1].units == 200, "₹20,000 at the list price of 100")
+        #expect(c.swaps[2].sell == nil && c.swaps[2].buy == "S96")
+        #expect(c.hold == ["S81", "S82", "S99"] && c.watch.isEmpty && !c.nothingToDo)
     }
 }

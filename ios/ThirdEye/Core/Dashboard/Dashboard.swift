@@ -13,7 +13,7 @@ nonisolated struct DashItem: Identifiable, Hashable, Sendable {
     }
 
     nonisolated enum Link: Hashable, Sendable {
-        case trade(UUID), upstox, alerts, investments, marketData, none
+        case trade(UUID), upstox, alerts, investments, marketData, mix, none
     }
 
     var id: String
@@ -41,7 +41,11 @@ nonisolated enum DashboardBuilder {
         var monitorOnline = true
         /// BUY labels on the latest investment list (places free and not held).
         var listBuys: [String] = []
+        /// SELL labels on the latest investment list (out of the top 20, or out of its uptrend at the review).
+        var listSells: [String] = []
         var listDue = false
+        /// The Steady mix is on and this month's check is not recorded yet.
+        var mixDue = false
         /// Product key → shares not settled yet (bought today or on the last trading day).
         var unsettled: [String: Double] = [:]
         var now = Date()
@@ -73,23 +77,23 @@ nonisolated enum DashboardBuilder {
                                     systemImage: "square.stack.3d.down.right.fill", link: .trade(s.tradeID)))
             }
         }
-        for sym in i.lostUptrend.sorted() {
-            out.append(DashItem(id: "lost.\(sym)", level: .urgent, title: "\(sym): investment turned SELL",
-                                detail: "It left its uptrend at the daily check. Sell it before the next monthly review and use the money for a BUY.",
-                                systemImage: "arrow.down.right.circle.fill", link: .investments))
-        }
-        if let m = i.market, m.depth == 2 {
-            out.append(DashItem(id: "market.bear", level: .urgent, title: "Bear market: NIFTY 20% below its high",
-                                detail: "No new BUYs. Sell investments that lost their uptrend now; keep the stops on swing trades.",
-                                systemImage: "chart.line.downtrend.xyaxis", link: .investments))
-        }
+
+        // --- Important
         if !i.upstoxLoggedIn, real.contains(where: { ($0.status == .open || $0.status == .upcoming) && $0.instrument.provider == .upstox }) {
-            out.append(DashItem(id: "login", level: .urgent, title: "Upstox login needed",
+            out.append(DashItem(id: "login", level: .important, title: "Upstox login needed",
                                 detail: "Without it there are no prices, no stop checks and no sync for your open trades. Log in for today.",
                                 systemImage: "key.slash.fill", link: .marketData))
         }
-
-        // --- Important
+        for sym in i.lostUptrend.sorted() {
+            out.append(DashItem(id: "lost.\(sym)", level: .important, title: "\(sym): out of its uptrend — watch",
+                                detail: "Nothing to do today. Keep it until the monthly review and sell it then if it is still out of its uptrend.",
+                                systemImage: "eye.circle.fill", link: .investments))
+        }
+        if let m = i.market, m.depth == 2 {
+            out.append(DashItem(id: "market.bear", level: .important, title: "Bear market: NIFTY 20% below its high",
+                                detail: "Do not sell in a panic: investments are decided at the monthly review, swing trades keep their stops.",
+                                systemImage: "chart.line.downtrend.xyaxis", link: .investments))
+        }
         for s in i.stops where s.brokerStop != nil && !s.overCovered {
             if let b = s.brokerStop, abs(b - s.appStop) > max(0.5, s.appStop * 0.001) {
                 out.append(DashItem(id: "differ.\(s.tradeID)", level: .important, title: "\(s.name): stops disagree",
@@ -125,9 +129,10 @@ nonisolated enum DashboardBuilder {
                                 detail: "Third Eye and Upstox hold different quantities. Open the Upstox check to fix them.",
                                 systemImage: "number.circle", link: .upstox))
         }
-        if let m = i.market, m.depth < 2, m.below200 || m.depth == 1 {
-            out.append(DashItem(id: "market.weak", level: .important, title: "Weak market: pause new BUYs",
-                                detail: m.line, systemImage: "pause.circle.fill", link: .investments))
+        if let m = i.market, m.depth < 2, m.below200 {
+            out.append(DashItem(id: "market.weak", level: .important, title: "NIFTY is below its 200-day average",
+                                detail: "The tested rule keeps buying the list. Pausing new BUYs now is the cautious choice: about 3 points a year less in the test, with a smaller worst fall.",
+                                systemImage: "chart.line.downtrend.xyaxis", link: .investments))
         }
         if i.monitorPaired && !i.monitorOnline && !openSwing.isEmpty {
             out.append(DashItem(id: "pc", level: .important, title: "PC monitor offline",
@@ -154,11 +159,20 @@ nonisolated enum DashboardBuilder {
         }
         if i.listDue {
             out.append(DashItem(id: "list.due", level: .action, title: "Build this month's investment list",
-                                detail: "Then act on the labels: SELL first, then BUY with that money.", systemImage: "list.star", link: .investments))
-        } else if !i.listBuys.isEmpty, !(i.market.map { $0.below200 || $0.depth >= 1 } ?? false) {
-            out.append(DashItem(id: "list.buy", level: .action, title: "\(i.listBuys.count) BUY on the investment list",
-                                detail: i.listBuys.prefix(6).joined(separator: ", ") + (i.listBuys.count > 6 ? " …" : ""),
-                                systemImage: "plus.circle.fill", link: .investments))
+                                detail: "It then shows each SELL beside the BUY its money goes into. The rest is HOLD.", systemImage: "list.star", link: .investments))
+        } else if !i.listBuys.isEmpty || !i.listSells.isEmpty {
+            func names(_ word: String, _ list: [String]) -> String? {
+                list.isEmpty ? nil : word + " " + list.prefix(5).joined(separator: ", ") + (list.count > 5 ? " …" : "")
+            }
+            out.append(DashItem(id: "list.buy", level: .action,
+                                title: "Investment list: \(i.listSells.count) to sell, \(i.listBuys.count) to buy",
+                                detail: [names("Sell", i.listSells), names("Buy", i.listBuys)].compactMap { $0 }.joined(separator: ". ") + ". The rest is HOLD.",
+                                systemImage: "arrow.left.arrow.right.circle.fill", link: .investments))
+        }
+        if i.mixDue {
+            out.append(DashItem(id: "mix", level: .action, title: "Steady mix: monthly check due",
+                                detail: "Open it, read your Upstox holdings and record the check. Most months the answer is: do nothing.",
+                                systemImage: "chart.pie.fill", link: .mix))
         }
         return out.sorted { $0.level < $1.level }
     }

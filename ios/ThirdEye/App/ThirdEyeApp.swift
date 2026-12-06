@@ -77,6 +77,7 @@ struct RootView: View {
     @Environment(InvestmentWatchStore.self) private var investWatch
     @Environment(DashboardStore.self) private var dashboard
     @Environment(TopMoversStore.self) private var movers
+    @Environment(MixStore.self) private var mix
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -120,11 +121,13 @@ struct RootView: View {
             if old.watch != new.watch || old.invest != new.invest { monitor.scheduleSync(trades.trades) }
             if old.invest != new.invest { Task { await InvestmentWatchStore.scheduleMonthly(new.invest) } }
         }
+        .onChange(of: mix.enabled) { _, on in Task { await MixStore.scheduleMonthly(on) } }
         .onChange(of: market.upstoxTokenExpiry) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .onChange(of: market.hasTwelveDataKey) { _, _ in Task { await monitor.syncCredentials(market: market) } }
         .task {
             await InvestmentWatchStore.scheduleMonthly(settings.pro.invest)
             await WeeklyReviewReminder.schedule()
+            await MixStore.scheduleMonthly(mix.enabled)
             await monitor.refreshAll(trades: trades.trades, market: market)
             WidgetPublisher.publish(trades: trades.trades, monitor: monitor, force: true)
         }
@@ -156,7 +159,7 @@ struct RootView: View {
                 await monitor.refreshStatus()
                 // Urgent / important items (red mode, the Home dashboard) and the day's top movers after the close.
                 await dashboard.refresh(trades: trades.trades, market: market, sync: upstoxSync, watch: investWatch,
-                                        investments: investments, monitor: monitor, settings: settings)
+                                        investments: investments, monitor: monitor, settings: settings, mixDue: mix.enabled && mix.isDue)
                 await movers.runDue(market: market, settings: settings)
                 WidgetPublisher.publish(trades: trades.trades, monitor: monitor)
                 try? await Task.sleep(for: .seconds(300))

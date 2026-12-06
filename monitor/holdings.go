@@ -111,9 +111,9 @@ func stockAlert(h WatchHolding, old *bool, last, s50, s200 float64, now time.Tim
 			why = fmt.Sprintf("its 50-day average %s fell below the 200-day %s", money(s50, "INR"), money(s200, "INR"))
 		}
 		return &Alert{ID: newID(), Symbol: h.Symbol, Kind: "investment", At: now, Price: last,
-			Title: fmt.Sprintf("📉 %s · investment turned SELL", h.Symbol),
-			Body: fmt.Sprintf("%s %s, so it is out of its uptrend. The monthly rule sells it: sell before the next monthly review "+
-				"and put the money into a BUY from the list. (The tested rule sells at the review; selling now is the cautious choice.)", h.Symbol, why)}
+			Title: fmt.Sprintf("👀 %s · out of its uptrend — watch", h.Symbol),
+			Body: fmt.Sprintf("%s %s. Nothing to do today: keep it until the monthly review and sell it then if it is still out of "+
+				"its uptrend. In the 15-year test, selling at once cost about 4 points a year.", h.Symbol, why)}
 	case up && old != nil && !*old:
 		return &Alert{ID: newID(), Symbol: h.Symbol, Kind: "investment", At: now, Price: last,
 			Title: fmt.Sprintf("📈 %s · back in its uptrend", h.Symbol),
@@ -136,20 +136,21 @@ func marketAlerts(old *MarketState, m MarketState, now time.Time) []Alert {
 	}
 	if d := m.depth(); d > oldDepth {
 		if d == 2 {
-			add("🔻 NIFTY is 20% below its high", m.line()+". This is bear-market territory. Make no new BUYs. Sell any investment that "+
-				"has lost its uptrend now rather than at the review, and keep the swing-trade stops where they are. Do not sell the "+
-				"holdings still in their uptrend in a panic — the rule checks them every day.", true)
+			add("🔻 NIFTY is 20% below its high", m.line()+". This is bear-market territory. Do not sell in a panic: investments "+
+				"are decided at the monthly review, and swing trades keep their stops where they are.", true)
 		} else {
-			add("⚠️ NIFTY is 10% below its high", m.line()+". A correction. Hold off on new BUYs until NIFTY is back above its "+
-				"200-day average; your investments keep their own daily uptrend check.", false)
+			add("⚠️ NIFTY is 10% below its high", m.line()+". A correction. No action needed: the monthly review and the "+
+				"swing-trade stops do the work. (Pausing BUYs on this signal did worse in the 15-year test.)", false)
 		}
 	}
 	switch {
 	case m.below200() && !was200:
-		add("⚠️ NIFTY closed below its 200-day average", m.line()+". The long-term trend of the market has turned. Pause new "+
-			"BUYs on the investment list; new swing trades get half size in Pro mode. Holdings follow their own uptrend check.", false)
+		add("⚠️ NIFTY closed below its 200-day average", m.line()+". The long-term trend of the market has turned; new swing "+
+			"trades get half size in Pro mode. The tested rule keeps buying the list every month. Pausing new BUYs while NIFTY is "+
+			"below this average is the cautious choice: in the 15-year test it cost about 3 points a year and made the worst fall "+
+			"smaller (about 25% against 31%).", false)
 	case !m.below200() && was200:
-		add("✅ NIFTY is back above its 200-day average", m.line()+". New BUYs from the investment list can resume.", false)
+		add("✅ NIFTY is back above its 200-day average", m.line()+". The market's long-term trend is up again.", false)
 	case m.below50() && !was50 && !m.below200():
 		add("NIFTY closed below its 50-day average", m.line()+". A weaker market: Pro mode now halves the size of new trades. "+
 			"No action needed on investments.", false)

@@ -33,7 +33,7 @@ final class DashboardStore {
     func isAcknowledged(_ item: DashItem) -> Bool { acknowledged[item.id] == Self.today() }
 
     func refresh(trades: [Trade], market: MarketStore, sync: UpstoxSync, watch: InvestmentWatchStore,
-                 investments: InvestmentStore, monitor: MonitorStore, settings: AppSettings) async {
+                 investments: InvestmentStore, monitor: MonitorStore, settings: AppSettings, mixDue: Bool = false) async {
         let active = trades.filter { $0.mode == .real && ($0.status == .open || $0.status == .upcoming) }
         let instruments = Array(Dictionary(grouping: active.map(\.instrument), by: \.id).compactMap(\.value.first).prefix(25))
         if market.upstoxLoggedIn || instruments.contains(where: { $0.provider != .upstox }) {
@@ -42,23 +42,27 @@ final class DashboardStore {
         var priceMap: [String: Double] = [:]
         for i in instruments { if let p = prices.price(i) { priceMap[i.id] = p } }
 
-        var buys: [String] = []
+        var buys: [String] = [], sells: [String] = []
+        var watching: [String]?
         var due = false
         if settings.pro.invest, let list = investments.latest {
             due = InvestmentBuilder.isDue(list)
             let swing = Set(trades.filter { ($0.status == .open || $0.status == .upcoming) && !$0.isInvestment && !$0.takeProfits.isEmpty }
                 .map { UpstoxReconciler.productKey($0.instrument.id) })
             let advice = InvestmentBuilder.advice(list, held: sync.heldShares ?? [:], swing: swing, lostUptrend: watch.lostUptrend)
-            buys = list.entries.filter { advice.entries[$0.instrument.id]?.action == .buy }.map(\.instrument.symbol)
+            let changes = InvestmentBuilder.changes(list, advice: advice)
+            buys = changes.swaps.compactMap(\.buy)
+            sells = changes.swaps.compactMap(\.sell)
+            if list.ranks != nil { watching = changes.watch }
         } else if settings.pro.invest {
             due = true
         }
-        let lost = settings.pro.invest ? watch.state.rows.filter { watch.lostUptrend.contains($0.key) }.map(\.symbol) : []
+        let lost = !settings.pro.invest ? [] : watching ?? watch.state.rows.filter { watch.lostUptrend.contains($0.key) }.map(\.symbol)
         let inputs = DashboardBuilder.Inputs(
             trades: trades, prices: priceMap, stops: sync.plan?.stops ?? [], mismatches: sync.plan?.mismatches.count ?? 0, toCheck: sync.plan?.toCheck.count ?? 0,
             lostUptrend: lost, market: settings.pro.invest ? watch.state.market : nil, upstoxLoggedIn: market.upstoxLoggedIn,
             monitorPaired: monitor.isPaired, monitorOnline: monitor.isOnline || monitor.lastStatusAt == nil,
-            listBuys: buys, listDue: due, unsettled: sync.unsettled)
+            listBuys: buys, listSells: sells, listDue: due, mixDue: mixDue, unsettled: sync.unsettled)
         items = DashboardBuilder.items(inputs)
         updatedAt = Date()
         await notifyNewUrgent(pcWatchesStops: monitor.isOnline)

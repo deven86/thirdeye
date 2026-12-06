@@ -32,9 +32,9 @@ func TestStockAlertOnlyOnChange(t *testing.T) {
 	if stockAlert(h, &yes, 120, 110, 100, now) != nil || stockAlert(h, nil, 120, 110, 100, now) != nil {
 		t.Fatal("no alert while in the uptrend")
 	}
-	// Below the 200-day: SELL, once.
+	// Below the 200-day: watch, once.
 	a := stockAlert(h, &yes, 95, 110, 100, now)
-	if a == nil || !strings.Contains(a.Title, "SELL") || !strings.Contains(a.Body, "below its 200-day average") {
+	if a == nil || !strings.Contains(a.Title, "watch") || !strings.Contains(a.Body, "below its 200-day average") {
 		t.Fatalf("lost uptrend must alert: %+v", a)
 	}
 	if stockAlert(h, &no, 95, 110, 100, now) != nil {

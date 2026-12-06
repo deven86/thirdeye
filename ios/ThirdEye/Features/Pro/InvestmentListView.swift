@@ -35,6 +35,7 @@ struct InvestmentListView: View {
             buildSection
             if let list = store.latest {
                 let a = advice(list)
+                changesSection(list, advice: a)
                 actionSection(list, holdings: a.holdings)
                 dailySection(list)
                 listSection(list, advice: a.entries)
@@ -249,12 +250,95 @@ struct InvestmentListView: View {
         }
     }
 
+    // MARK: This month's changes (0.29.0)
+
+    /// What you paid for each investment you hold (product key → rupees), to size the BUY against a SELL.
+    private var investedByKey: [String: Double] {
+        var out: [String: Double] = [:]
+        for t in trades.trades where t.isInvestment && t.status == .open && t.mode == .real {
+            out[UpstoxReconciler.productKey(t.instrument.id), default: 0] += TradeMath.summary(t, lastPrice: nil).invested
+        }
+        return out
+    }
+
+    @ViewBuilder
+    private func changesSection(_ list: InvestmentList,
+                                advice: (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)])) -> some View {
+        if list.ranks != nil, upstoxSync.heldShares != nil {
+            let c = InvestmentBuilder.changes(list, advice: advice, invested: investedByKey)
+            Section {
+                if c.nothingToDo {
+                    Label("No changes this month. Hold everything.", systemImage: "checkmark.circle.fill")
+                        .font(.callout.weight(.semibold)).foregroundStyle(palette.up)
+                }
+                ForEach(c.swaps) { s in swapRow(s) }
+                if !c.watch.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Chip(text: "WATCH \(c.watch.count)", color: palette.warning)
+                            Text(c.watch.joined(separator: ", ")).font(.callout.weight(.semibold))
+                        }
+                        Text("Out of its uptrend since the list was made. Nothing to do now; it is decided at the next monthly review.")
+                            .font(.caption).foregroundStyle(palette.textSecondary)
+                    }
+                }
+                if !c.hold.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Chip(text: "HOLD \(c.hold.count)", color: palette.accent)
+                        Text(c.hold.joined(separator: ", ")).font(.callout).foregroundStyle(palette.textSecondary)
+                    }
+                }
+            } header: {
+                ProHeader(title: "This month · sell \(c.sells) · buy \(c.buys) · hold \(c.hold.count + c.watch.count)")
+            } footer: {
+                Text("Each SELL stands beside the BUY its money goes into (the strongest new stock first). Place the sell and the buy on the same morning, as delivery limit orders near the price, then tap Read my Upstox holdings. Share counts use what you paid for the stock being sold and the BUY's price when the list was made, so they are approximate.")
+            }
+        }
+    }
+
+    private func swapRow(_ s: InvestmentSwap) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                if let sell = s.sell {
+                    Chip(text: "SELL", color: palette.down)
+                    Text(sell).font(.callout.weight(.semibold))
+                }
+                if s.sell != nil && s.buy != nil {
+                    Image(systemName: "arrow.right").font(.caption.weight(.bold)).foregroundStyle(palette.textSecondary)
+                }
+                if let buy = s.buy {
+                    Chip(text: "BUY", color: palette.up)
+                    Text(buy).font(.callout.weight(.semibold))
+                }
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            if let reason = s.sellReason { Text(reason).font(.caption).foregroundStyle(palette.textSecondary) }
+            if let buy = s.buy {
+                if s.sell == nil {
+                    Text("A free place: no sale pays for it. Use new money, about the same amount as your other list stocks.")
+                        .font(.caption).foregroundStyle(palette.textSecondary)
+                } else if let freed = s.money, let units = s.units, let price = s.buyPrice {
+                    Text("The sale frees about \(money(freed, "INR")) → about \(GTTAdvisor.q(units)) shares of \(buy) at \(plainPrice(price)).")
+                        .font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                } else {
+                    Text("Buy \(buy) with the money from this sale.").font(.caption).foregroundStyle(palette.textSecondary)
+                }
+            } else {
+                Text("No new stock to buy against it this month: every place is taken, or fewer than \(InvestmentBuilder.size) stocks qualify. Keep the money for the next review.")
+                    .font(.caption).foregroundStyle(palette.textSecondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
     private func actionChip(_ a: InvestmentAdvice.Action) -> some View {
         switch a {
         case .buy: Chip(text: "BUY", color: palette.up)
         case .full: Chip(text: "LIST FULL", color: palette.neutral)
         case .hold: Chip(text: "HOLD", color: palette.accent)
         case .sell: Chip(text: "SELL", color: palette.down)
+        case .watch: Chip(text: "WATCH", color: palette.warning)
         case .swing: Chip(text: "SWING TRADE", color: palette.neutral)
         case .outside: Chip(text: "NOT ON LIST", color: palette.neutral)
         }

@@ -8,6 +8,8 @@ struct HotTradesView: View {
     @Environment(TradeStore.self) private var trades
     @Environment(FollowUps.self) private var followUps
     @Environment(ShadowStore.self) private var shadow
+    @Environment(InvestmentStore.self) private var investmentLists
+    @Environment(InvestmentWatchStore.self) private var investWatch
     @Environment(\.palette) private var palette
     @State private var engine = HotTradesEngine()
     @State private var confirm = false
@@ -232,6 +234,21 @@ struct HotTradesView: View {
         }
     }
 
+    /// An investment shows the monthly list's own label, so one stock never carries two different verdicts.
+    @ViewBuilder
+    private func investmentChip(_ h: HoldingCheck) -> some View {
+        if let list = investmentLists.latest, list.ranks != nil {
+            switch InvestmentBuilder.verdict(list, key: UpstoxReconciler.productKey(h.instrument.id), lostUptrend: investWatch.lostUptrend).action {
+            case .hold: Chip(text: "HOLD", color: palette.accent)
+            case .watch: Chip(text: "WATCH", color: palette.warning)
+            case .sell: Chip(text: "SELL", color: palette.down)
+            case .buy, .full, .swing, .outside: Chip(text: "INVESTMENT", color: palette.neutral)
+            }
+        } else {
+            Chip(text: "INVESTMENT", color: palette.neutral)
+        }
+    }
+
     @ViewBuilder
     private func holdingsSection(_ scan: HotScan) -> some View {
         if let holdings = scan.holdings, !holdings.isEmpty {
@@ -244,6 +261,8 @@ struct HotTradesView: View {
                             switch h.status {
                             case .intact: Chip(text: "TREND INTACT", color: palette.up)
                             case .weakening: Chip(text: "WEAKENING", color: palette.warning)
+                            case .mixed: Chip(text: "MIXED", color: palette.warning)
+                            case .investment: investmentChip(h)
                             case .unknown: Chip(text: "NO DATA", color: palette.neutral)
                             }
                             Spacer()
@@ -268,7 +287,7 @@ struct HotTradesView: View {
             } header: {
                 Text("Your holdings — free chart check")
             } footer: {
-                Text("Stocks you already hold are left out of the scan, so no AI is spent on them. This check uses the free chart screen only. \"Add to position\" appears only when TP1 is booked, the stop is at breakeven, the chart is stronger than when first checked, and the 20% per-stock and open-risk limits allow it.")
+                Text("Stocks you already hold are left out of the scan, so no AI is spent on them. This check uses the free chart screen only. WEAKENING and MIXED are warnings, not sell signals: a swing trade is sold by its stop, its targets or its time limit. Investments show the monthly list's label. \"Add to position\" appears only when TP1 is booked, the stop is at breakeven, the chart is stronger than when first checked, and the 20% per-stock and open-risk limits allow it.")
             }
         }
     }

@@ -67,8 +67,8 @@ nonisolated enum InvestmentWatch {
     static func stockNotice(symbol: String, key: String, old: Bool?, new: Trend) -> Notice? {
         switch (old, new.up) {
         case (true, false), (nil, false):
-            return Notice(key: "invest.\(key)", title: "📉 \(symbol) · investment turned SELL",
-                          body: "\(symbol) \(new.why), so it is out of its uptrend. The monthly rule sells it: sell before the next monthly review and put the money into a BUY from the list. (The tested rule sells at the review; selling now is the cautious choice.)",
+            return Notice(key: "invest.\(key)", title: "👀 \(symbol) · out of its uptrend — watch",
+                          body: "\(symbol) \(new.why). Nothing to do today: keep it until the monthly review and sell it then if it is still out of its uptrend. In the 15-year test, selling at once cost about 4 points a year.",
                           urgent: false)
         case (false, true):
             return Notice(key: "invest.\(key)", title: "📈 \(symbol) · back in its uptrend",
@@ -86,19 +86,19 @@ nonisolated enum InvestmentWatch {
         if new.depth > oldDepth {
             out.append(new.depth == 2
                 ? Notice(key: "market.depth", title: "🔻 NIFTY is 20% below its high",
-                         body: "\(new.line). This is bear-market territory. Make no new BUYs. Sell any investment that has lost its uptrend now rather than at the review, and keep the swing-trade stops where they are. Do not sell the holdings still in their uptrend in a panic — the rule checks them every day.",
+                         body: "\(new.line). This is bear-market territory. Do not sell in a panic: investments are decided at the monthly review, and swing trades keep their stops where they are.",
                          urgent: true)
                 : Notice(key: "market.depth", title: "⚠️ NIFTY is 10% below its high",
-                         body: "\(new.line). A correction. Hold off on new BUYs until NIFTY is back above its 200-day average; your investments keep their own daily uptrend check.",
+                         body: "\(new.line). A correction. No action needed: the monthly review and the swing-trade stops do the work. (Pausing BUYs on this signal did worse in the 15-year test.)",
                          urgent: false))
         }
         if new.below200 && !wasBelow200 {
             out.append(Notice(key: "market.200", title: "⚠️ NIFTY closed below its 200-day average",
-                              body: "\(new.line). The long-term trend of the market has turned. Pause new BUYs on the investment list; new swing trades get half size in Pro mode. Holdings follow their own uptrend check.",
+                              body: "\(new.line). The long-term trend of the market has turned; new swing trades get half size in Pro mode. The tested rule keeps buying the list every month. Pausing new BUYs while NIFTY is below this average is the cautious choice: in the 15-year test it cost about 3 points a year and made the worst fall smaller (about 25% against 31%).",
                               urgent: false))
         } else if !new.below200 && wasBelow200 {
             out.append(Notice(key: "market.200", title: "✅ NIFTY is back above its 200-day average",
-                              body: "\(new.line). New BUYs from the investment list can resume.", urgent: false))
+                              body: "\(new.line). The market's long-term trend is up again.", urgent: false))
         } else if new.below50 && !wasBelow50 && !new.below200 {
             out.append(Notice(key: "market.50", title: "NIFTY closed below its 50-day average",
                               body: "\(new.line). A weaker market: Pro mode now halves the size of new trades. No action needed on investments.",
@@ -161,7 +161,7 @@ final class InvestmentWatchStore {
         state = UserDefaults.standard.data(forKey: Self.key).flatMap { try? d.decode(InvestmentWatchState.self, from: $0) } ?? InvestmentWatchState()
     }
 
-    /// Product keys of held investments that lost their uptrend at the daily check: their label shows SELL.
+    /// Product keys of held investments that lost their uptrend at the daily check: their label shows WATCH.
     var lostUptrend: Set<String> { Set(state.lostAt.keys) }
 
     /// What to check: investments you track in Third Eye, plus list stocks you hold at Upstox (not swing trades).
@@ -245,7 +245,7 @@ final class InvestmentWatchStore {
         guard on else { return }
         let content = UNMutableNotificationContent()
         content.title = "🗓 New investment list due"
-        content.body = "Open Third Eye → Settings → Pro settings → Investment list and build this month's list. Then act on the labels: SELL first, then BUY with that money. HOLD means do nothing."
+        content.body = "Open Third Eye → Portfolio → Investment list and build this month's list. The top of the list then shows each SELL beside the BUY its money goes into. Everything else is HOLD: do nothing."
         content.sound = .default
         var when = DateComponents()
         when.day = 1

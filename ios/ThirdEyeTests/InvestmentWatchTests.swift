@@ -20,7 +20,7 @@ struct InvestmentWatchTests {
         let down = InvestmentWatch.Trend(close: 95, sma50: 110, sma200: 100)
         #expect(InvestmentWatch.stockNotice(symbol: "ABC", key: "k", old: true, new: up) == nil)
         #expect(InvestmentWatch.stockNotice(symbol: "ABC", key: "k", old: nil, new: up) == nil)
-        #expect(InvestmentWatch.stockNotice(symbol: "ABC", key: "k", old: true, new: down)?.title.contains("SELL") == true)
+        #expect(InvestmentWatch.stockNotice(symbol: "ABC", key: "k", old: true, new: down)?.title.contains("watch") == true)
         #expect(InvestmentWatch.stockNotice(symbol: "ABC", key: "k", old: false, new: down) == nil, "no repeat")
         #expect(InvestmentWatch.stockNotice(symbol: "ABC", key: "k", old: false, new: up)?.title.contains("back in its uptrend") == true)
         // 50-day under the 200-day with the price above it is also out of the uptrend.
@@ -57,7 +57,7 @@ struct InvestmentWatchTests {
         #expect(InvestmentWatch.isDue(lastCheck: ist(11, 10, 0), now: ist(12, 9, 0)))
     }
 
-    @Test func aLostUptrendTurnsTheLabelSellAndFreesAPlace() throws {
+    @Test func aLostUptrendBetweenReviewsIsWatchAndKeepsItsPlace() throws {
         func row(_ n: Int, mom: Double) -> ScreenRow {
             var r = ScreenRow(instrument: Instrument(id: "NSE_EQ|INE\(String(format: "%09d", n))", provider: .upstox, symbol: "S\(n)", name: "S\(n)",
                                                      exchange: "NSE", segment: "NSE_EQ", kind: .equity, currency: "INR"),
@@ -71,8 +71,13 @@ struct InvestmentWatchTests {
         let held = [k99: "S99"]
         #expect(InvestmentBuilder.advice(list, held: held, swing: []).entries["NSE_EQ|INE000000099"]?.action == .hold)
         let a = InvestmentBuilder.advice(list, held: held, swing: [], lostUptrend: [k99])
-        #expect(a.entries["NSE_EQ|INE000000099"]?.action == .sell)
-        #expect(a.entries.values.filter { $0.action == .buy }.count == 14, "the sold place is free for a BUY")
+        #expect(a.entries["NSE_EQ|INE000000099"]?.action == .watch, "decided at the review: selling at once did worse in the test")
+        #expect(a.entries.values.filter { $0.action == .buy }.count == 14, "it keeps its place until then")
+        let c = InvestmentBuilder.changes(list, advice: a)
+        #expect(c.watch == ["S99"] && c.sells == 0 && c.hold.isEmpty)
+        // A holding below the top 20 is a SELL whatever the daily check says.
+        let k72 = UpstoxReconciler.productKey("NSE_EQ|INE000000072")
+        #expect(InvestmentBuilder.verdict(list, key: k72, lostUptrend: [k72]).action == .sell)
     }
 
     @Test func thePCGetsInvestmentsAndNiftyOnlyWithTheListOn() {

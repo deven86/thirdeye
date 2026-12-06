@@ -49,6 +49,8 @@ nonisolated struct InvestmentAdvice: Hashable, Sendable {
         case hold
         /// You hold it and it fell out of the strongest 20 or out of its uptrend.
         case sell
+        /// You hold it, it was in the strongest 20 when the list was made, and it left its uptrend since: decide at the review.
+        case watch
         /// You hold it as a swing trade: its own plan decides, not this list.
         case swing
         /// You hold it but it is not in the scanned list (NIFTY 200), so the rule says nothing.
@@ -56,6 +58,34 @@ nonisolated struct InvestmentAdvice: Hashable, Sendable {
     }
     var action: Action
     var reason: String
+}
+
+/// One line of this month's changes: a SELL, the BUY its money goes into, or both.
+nonisolated struct InvestmentSwap: Hashable, Sendable, Identifiable {
+    var id: String { "\(sell ?? "-")>\(buy ?? "-")" }
+    var sell: String?
+    var sellReason: String?
+    var buy: String?
+    var buyRank: Int?
+    /// The BUY's price when the list was made.
+    var buyPrice: Double?
+    /// What you paid for the shares being sold, when Third Eye tracks them: about what the sale frees.
+    var money: Double?
+    /// Whole shares of the BUY that money pays for at the list's price.
+    var units: Double? {
+        guard let money, let buyPrice, buyPrice > 0 else { return nil }
+        let u = (money / buyPrice).rounded(.down)
+        return u >= 1 ? u : nil
+    }
+}
+
+nonisolated struct InvestmentChanges: Hashable, Sendable {
+    var swaps: [InvestmentSwap]
+    var hold: [String]
+    var watch: [String]
+    var sells: Int
+    var buys: Int
+    var nothingToDo: Bool { sells == 0 && buys == 0 }
 }
 
 /// How a list has done since it was made (equal amounts in every stock), next to NIFTY 50.
@@ -111,32 +141,52 @@ nonisolated enum InvestmentBuilder {
     /// quarter fewer trades and a smaller worst fall; keeping to the top 30 earned about 2 points a year less.
     static let keepRank = 20
 
+    /// The list's word on one stock you hold as an investment. `lostUptrend`: holdings the daily check found out of
+    /// their uptrend. One that was in the top 20 when the list was made is WATCH until the next review (0.29.0): in
+    /// the 2012–2026 test, selling at once made 32.8 % a year against 37.2 % for waiting for the review.
+    static func verdict(_ list: InvestmentList, key: String, lostUptrend: Set<String> = []) -> InvestmentAdvice {
+        let ranks = list.ranks ?? [:]
+        if let r = ranks[key], r <= keepRank {
+            if lostUptrend.contains(key) {
+                return .init(action: .watch, reason: "Left its uptrend at the daily check after this list was made. Keep it until the monthly review and sell it then if it is still out of its uptrend. In the 15-year test, selling at once cost about 4 points a year.")
+            }
+            return .init(action: .hold, reason: "Number \(r) by 12-month strength and still in its uptrend — keep it (the rule keeps anything in the top \(keepRank)).")
+        }
+        if let r = ranks[key] {
+            return .init(action: .sell, reason: "Dropped to number \(r) by 12-month strength — outside the top \(keepRank). Sell this month and use the money for a BUY.")
+        }
+        if (list.scanned ?? [:])[key] != nil {
+            return .init(action: .sell, reason: "No longer in an uptrend (below its 200-day average, or the 50-day below the 200-day). Sell this month.")
+        }
+        if lostUptrend.contains(key) {
+            return .init(action: .watch, reason: "Not in \(list.universe), and out of its uptrend at the daily check. The list says nothing about it; decide at the monthly review.")
+        }
+        return .init(action: .outside, reason: "Not in \(list.universe), so the list says nothing about it. Judge it with a full analysis.")
+    }
+
     /// The monthly rule. `held`: product key → symbol of the shares you own. `swing`: product keys of stocks you
     /// hold as an open swing trade in Third Eye (their own plan decides). Returns advice for every list entry
     /// (by instrument id) and for every holding that is not on the list (by product key).
-    /// `lostUptrend`: holdings the daily check found out of their uptrend since the list was built — SELL now.
+    /// A place is taken by every HOLD and WATCH, and by a swing trade in a top-20 stock (so the list does not
+    /// tell you to buy a 16th stock beside it).
     static func advice(_ list: InvestmentList, held: [String: String], swing: Set<String>, lostUptrend: Set<String> = [])
         -> (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]) {
         let ranks = list.ranks ?? [:]
-        let scanned = list.scanned ?? [:]
         var holdingsOut: [(key: String, symbol: String, advice: InvestmentAdvice)] = []
         var kept = 0
         var heldAdvice: [String: InvestmentAdvice] = [:]
         for (key, symbol) in held.sorted(by: { (ranks[$0.key] ?? .max, $0.value) < (ranks[$1.key] ?? .max, $1.value) }) {
             let a: InvestmentAdvice
             if swing.contains(key) {
-                a = .init(action: .swing, reason: "An open swing trade in Third Eye — follow its own stop, target and time limit.")
-            } else if lostUptrend.contains(key) {
-                a = .init(action: .sell, reason: "Lost its uptrend at the daily check (below its 200-day average, or the 50-day below the 200-day). Sell before the next monthly review and use the money for a BUY.")
-            } else if let r = ranks[key], r <= keepRank {
-                kept += 1
-                a = .init(action: .hold, reason: "Number \(r) by 12-month strength and still in its uptrend — keep it (the rule keeps anything in the top \(keepRank)).")
-            } else if let r = ranks[key] {
-                a = .init(action: .sell, reason: "Dropped to number \(r) by 12-month strength — outside the top \(keepRank). Sell this month and use the money for a BUY.")
-            } else if scanned[key] != nil {
-                a = .init(action: .sell, reason: "No longer in an uptrend (below its 200-day average, or the 50-day below the 200-day). Sell this month.")
+                if let r = ranks[key], r <= keepRank {
+                    kept += 1
+                    a = .init(action: .swing, reason: "An open swing trade in Third Eye — its own stop, target and time limit decide. It is number \(r) on the list, so it takes one of your \(size) places. To hold it by the list's rule instead, open the trade and choose Hold as an investment.")
+                } else {
+                    a = .init(action: .swing, reason: "An open swing trade in Third Eye — follow its own stop, target and time limit.")
+                }
             } else {
-                a = .init(action: .outside, reason: "Not in \(list.universe), so the list says nothing about it. Judge it with a full analysis.")
+                a = verdict(list, key: key, lostUptrend: lostUptrend)
+                if a.action == .hold || a.action == .watch { kept += 1 }
             }
             heldAdvice[key] = a
             holdingsOut.append((key, symbol, a))
@@ -156,6 +206,39 @@ nonisolated enum InvestmentBuilder {
         }
         let listKeys = Set(list.entries.map { UpstoxReconciler.productKey($0.instrument.id) })
         return (entries, holdingsOut.filter { !listKeys.contains($0.key) })
+    }
+
+    /// This month's changes as pairs: each SELL beside the BUY its money goes into, strongest BUY first; then the
+    /// sells and buys left over, and what is simply held. `invested`: product key → what you paid for the shares you
+    /// hold (from Trades), to size the BUY.
+    static func changes(_ list: InvestmentList,
+                        advice: (entries: [String: InvestmentAdvice], holdings: [(key: String, symbol: String, advice: InvestmentAdvice)]),
+                        invested: [String: Double] = [:]) -> InvestmentChanges {
+        var sells: [(key: String, symbol: String, reason: String)] = []
+        var hold: [String] = [], watch: [String] = []
+        func take(_ key: String, _ symbol: String, _ a: InvestmentAdvice) {
+            switch a.action {
+            case .sell: sells.append((key, symbol, a.reason))
+            case .hold: hold.append(symbol)
+            case .watch: watch.append(symbol)
+            case .buy, .full, .swing, .outside: break
+            }
+        }
+        var buys: [InvestmentEntry] = []
+        for e in list.entries.sorted(by: { $0.rank < $1.rank }) {
+            guard let a = advice.entries[e.instrument.id] else { continue }
+            if a.action == .buy { buys.append(e) } else { take(UpstoxReconciler.productKey(e.instrument.id), e.instrument.symbol, a) }
+        }
+        for h in advice.holdings { take(h.key, h.symbol, h.advice) }
+        sells.sort { $0.symbol < $1.symbol }
+        var swaps: [InvestmentSwap] = []
+        for n in 0..<max(sells.count, buys.count) {
+            let s = n < sells.count ? sells[n] : nil
+            let b = n < buys.count ? buys[n] : nil
+            swaps.append(InvestmentSwap(sell: s?.symbol, sellReason: s?.reason, buy: b?.instrument.symbol, buyRank: b?.rank,
+                                        buyPrice: b?.price, money: s.flatMap { invested[$0.key] }))
+        }
+        return InvestmentChanges(swaps: swaps, hold: hold.sorted(), watch: watch.sorted(), sells: sells.count, buys: buys.count)
     }
 
     /// Equal amounts in every stock, from the list's prices to `prices` (instrument id → price now).
