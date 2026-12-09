@@ -11,11 +11,13 @@ struct InvestmentListView: View {
     @Environment(AnalysisStore.self) private var analyses
     @Environment(InvestmentWatchStore.self) private var watch
     @Environment(MonitorStore.self) private var monitor
+    @Environment(MixStore.self) private var mix
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
     @State private var confirmCheck: InvestmentEntry?
     @State private var analyse: Instrument?
     @State private var syncing = false
+    @State private var topUpText = ""
 
     /// Open swing trades in Third Eye (their own plan decides, not the list).
     private var swingKeys: Set<String> {
@@ -36,6 +38,7 @@ struct InvestmentListView: View {
             if let list = store.latest {
                 let a = advice(list)
                 changesSection(list, advice: a)
+                topUpSection(list)
                 actionSection(list, holdings: a.holdings)
                 dailySection(list)
                 listSection(list, advice: a.entries)
@@ -292,6 +295,70 @@ struct InvestmentListView: View {
                 ProHeader(title: "This month · sell \(c.sells) · buy \(c.buys) · hold \(c.hold.count + c.watch.count)")
             } footer: {
                 Text("Each SELL stands beside the BUY its money goes into (the strongest new stock first). Place the sell and the buy on the same morning, as delivery limit orders near the price, then tap Read my Upstox holdings. Share counts use what you paid for the stock being sold and the BUY's price when the list was made, so they are approximate.")
+            }
+        }
+    }
+
+    // MARK: Top-up (0.30.0)
+
+    @ViewBuilder
+    private func topUpSection(_ list: InvestmentList) -> some View {
+        if list.ranks != nil, upstoxSync.heldShares != nil {
+            let cash = upstoxSync.funds?.available ?? 0
+            let amount = Double(topUpText.filter { $0.isNumber || $0 == "." }) ?? cash
+            let mixHoldings = SteadyMix.holdings(upstoxSync.positions)
+            let mixValue = mix.enabled ? SteadyMix.plan(holdings: mixHoldings, prices: mix.planPrices(mixHoldings)).value : 0
+            let held = InvestmentTopUp.holdings(list, positions: upstoxSync.positions, lostUptrend: watch.lostUptrend, swing: swingKeys)
+            let plan = InvestmentTopUp.plan(cash: amount, mixValue: mixValue, otherValue: SteadyMix.otherValue(upstoxSync.positions),
+                                            targetPercent: mix.enabled ? mix.shareTarget : 0, holdings: held)
+            Section {
+                HStack {
+                    Text("Money to add")
+                    Spacer()
+                    TextField(cash > 0 ? GTTAdvisor.q(cash.rounded(.down)) : "Amount", text: $topUpText)
+                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+                }
+                if let plan {
+                    if plan.toMix >= 1 {
+                        NavigationLink { SteadyMixView() } label: {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Chip(text: "TOP UP", color: palette.accent)
+                                    Text("Steady mix").font(.callout.weight(.semibold))
+                                    Spacer(minLength: 0)
+                                    Text(money(plan.toMix, "INR")).font(.callout.monospacedDigit())
+                                }
+                                Text("First, to reach your \(mix.shareTarget)% split. Type this amount in Steady mix → Money to add; it splits it between gold, liquid and US shares.")
+                                    .font(.caption).foregroundStyle(palette.textSecondary)
+                            }
+                        }
+                    }
+                    ForEach(plan.buys) { b in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Chip(text: "TOP UP", color: palette.up)
+                                Text(b.symbol).font(.callout.weight(.semibold))
+                                Spacer(minLength: 0)
+                                Text("\(GTTAdvisor.q(b.shares)) × \(plainPrice(b.price))").font(.callout.monospacedDigit())
+                            }
+                            Text("≈ \(money(b.amount, "INR")); it becomes about \(money(b.valueAfter, "INR")).")
+                                .font(.caption.monospacedDigit()).foregroundStyle(palette.textSecondary)
+                        }
+                    }
+                    if plan.toMix < 1 && plan.buys.isEmpty {
+                        Text("Not enough for one share of the smallest holding.").font(.caption).foregroundStyle(palette.textSecondary)
+                    } else if plan.left >= 1 {
+                        Text("\(money(plan.left, "INR")) left over: less than one share of the next stock. Keep it for the next review.")
+                            .font(.caption).foregroundStyle(palette.textSecondary)
+                    }
+                } else {
+                    Text("Under \(money(InvestmentTopUp.minimum, "INR")): keep it until there is more, so charges stay small.")
+                        .font(.caption).foregroundStyle(palette.textSecondary)
+                }
+            } header: {
+                ProHeader(title: cash >= InvestmentTopUp.minimum ? "Top up · \(money(cash, "INR")) cash at Upstox" : "Top up with new money")
+            } footer: {
+                Text("Worked out in code, no AI. New money goes first to the Steady mix up to your chosen split, then to the HOLD stocks that are smallest now, filling them up towards equal sizes. The tested rule kept equal amounts in each stock, so this moves you towards it. WATCH, SELL and swing-trade stocks get nothing. Prices are Upstox's from your last holdings read; place delivery limit orders near the price.")
             }
         }
     }

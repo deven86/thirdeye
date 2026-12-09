@@ -46,6 +46,8 @@ nonisolated enum DashboardBuilder {
         var listDue = false
         /// The Steady mix is on and this month's check is not recorded yet.
         var mixDue = false
+        /// Cash free to buy with at Upstox (investment list on, nothing to sell or buy on it).
+        var topUpCash: Double?
         /// Product key → shares not settled yet (bought today or on the last trading day).
         var unsettled: [String: Double] = [:]
         var now = Date()
@@ -168,6 +170,11 @@ nonisolated enum DashboardBuilder {
                                 title: "Investment list: \(i.listSells.count) to sell, \(i.listBuys.count) to buy",
                                 detail: [names("Sell", i.listSells), names("Buy", i.listBuys)].compactMap { $0 }.joined(separator: ". ") + ". The rest is HOLD.",
                                 systemImage: "arrow.left.arrow.right.circle.fill", link: .investments))
+        }
+        if let cash = i.topUpCash, cash >= InvestmentTopUp.minimum, i.listSells.isEmpty, i.listBuys.isEmpty, !i.listDue {
+            out.append(DashItem(id: "topup", level: .action, title: "Top up: \(GTTAdvisor.p(cash.rounded(.down))) cash at Upstox",
+                                detail: "The investment list shows where it goes: the Steady mix up to your split, then your smallest HOLD stocks.",
+                                systemImage: "plus.circle.fill", link: .investments))
         }
         if i.mixDue {
             out.append(DashItem(id: "mix", level: .action, title: "Steady mix: monthly check due",

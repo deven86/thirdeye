@@ -678,4 +678,20 @@ struct ProShadowTests {
         #expect(c.swaps[2].sell == nil && c.swaps[2].buy == "S96")
         #expect(c.hold == ["S81", "S82", "S99"] && c.watch.isEmpty && !c.nothingToDo)
     }
+
+    @Test func topUpFillsTheMixThenTheSmallestHoldings() throws {
+        let h = [TopUpHolding(key: "a", symbol: "A", value: 40_000, price: 100),
+                 TopUpHolding(key: "b", symbol: "B", value: 50_000, price: 1_000),
+                 TopUpHolding(key: "c", symbol: "C", value: 60_000, price: 500)]
+        // No split chosen: ₹30,000 goes to A and B, lifting them towards C; A first.
+        let p = try #require(InvestmentTopUp.plan(cash: 30_000, mixValue: 0, otherValue: 150_000, targetPercent: 0, holdings: h))
+        #expect(p.toMix == 0 && p.toShares <= 30_000 && p.left < 100)
+        let a = p.buys.first { $0.symbol == "A" }, b = p.buys.first { $0.symbol == "B" }
+        #expect((a?.valueAfter ?? 0) >= 59_000 && (b?.valueAfter ?? 0) >= 50_000 && p.buys.allSatisfy { $0.valueAfter <= 62_000 })
+        // A 30 % split with the mix at 10 %: the mix takes what it needs first (capped at the cash).
+        let m = try #require(InvestmentTopUp.plan(cash: 20_000, mixValue: 10_000, otherValue: 90_000, targetPercent: 30, holdings: h))
+        #expect(m.toMix == 20_000 && m.buys.isEmpty)
+        #expect(InvestmentTopUp.plan(cash: 1_000, mixValue: 0, otherValue: 1, targetPercent: 0, holdings: h) == nil)
+    }
+
 }

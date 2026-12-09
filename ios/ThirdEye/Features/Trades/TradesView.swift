@@ -106,7 +106,7 @@ struct TradesView: View {
         .task(id: "\(tab)|\(scenePhase == .active)|\(store.trades.count)") {
             guard scenePhase == .active, tab != .closed else { return }
             while !Task.isCancelled {
-                await prices.refresh(Array(visible.prefix(12).map(\.instrument)), market: market)
+                await prices.refresh(Array(visible.prefix(40).map(\.instrument)), market: market)
                 try? await Task.sleep(for: .seconds(30))
             }
         }

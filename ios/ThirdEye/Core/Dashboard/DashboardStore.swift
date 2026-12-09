@@ -62,7 +62,8 @@ final class DashboardStore {
             trades: trades, prices: priceMap, stops: sync.plan?.stops ?? [], mismatches: sync.plan?.mismatches.count ?? 0, toCheck: sync.plan?.toCheck.count ?? 0,
             lostUptrend: lost, market: settings.pro.invest ? watch.state.market : nil, upstoxLoggedIn: market.upstoxLoggedIn,
             monitorPaired: monitor.isPaired, monitorOnline: monitor.isOnline || monitor.lastStatusAt == nil,
-            listBuys: buys, listSells: sells, listDue: due, mixDue: mixDue, unsettled: sync.unsettled)
+            listBuys: buys, listSells: sells, listDue: due, mixDue: mixDue,
+            topUpCash: settings.pro.invest && investments.latest != nil ? sync.funds?.available : nil, unsettled: sync.unsettled)
         items = DashboardBuilder.items(inputs)
         updatedAt = Date()
         await notifyNewUrgent(pcWatchesStops: monitor.isOnline)
