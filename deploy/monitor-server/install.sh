@@ -84,8 +84,11 @@ if ! tailscale status >/dev/null 2>&1; then
   echo "Sign this server in to Tailscale with the SAME account as your iPhone. Open the link below:"
   tailscale up --hostname=thirdeye-server
 fi
-tailscale serve --bg 8787 >/dev/null 2>&1 || tailscale serve --bg 8787
-tailscale serve --bg --tcp=8788 tcp://127.0.0.1:8787 >/dev/null 2>&1 || true
+# Only TCP 8788 on the tailnet address. Port 443 is left alone: the iTeam relay listens on it.
+tailscale serve --bg --tcp=8788 tcp://127.0.0.1:8787
+echo
+echo "In Third Eye, type this as the monitor address:  $(tailscale ip -4 | head -1)"
+echo
 exec sudo -u thirdeye /opt/thirdeye-monitor/thirdeye-monitor pair -data /var/lib/thirdeye-monitor
 PAIR
 cat > /usr/local/bin/thirdeye-status <<'STAT'
@@ -103,7 +106,6 @@ else
   echo "The monitor did not start:"; journalctl -u thirdeye-monitor --no-pager -n 20; exit 1
 fi
 if tailscale status >/dev/null 2>&1; then
-  tailscale serve --bg 8787 >/dev/null 2>&1 || true
   tailscale serve --bg --tcp=8788 tcp://127.0.0.1:8787 >/dev/null 2>&1 || true
   echo "Tailscale is signed in. For a pairing code, run in the Lightsail browser terminal:  thirdeye-pair"
 else

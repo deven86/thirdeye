@@ -12,8 +12,8 @@ through Tailscale, like on the PC: nothing is opened to the internet, and the fi
 2. Actions → **Monitor server** → Run workflow. It tests, builds and installs the monitor.
 3. Lightsail → the instance → Connect using SSH, then type `thirdeye-pair`.
    The first time it shows a Tailscale link: open it and sign in with the same account as the iPhone.
-   It then prints the server address and a 6-digit code.
-4. Third Eye → Settings → Alerts: replace the PC address with the server address, enter the code,
+   It then prints the server's Tailscale address (100.x.x.x) and a 6-digit code.
+4. Third Eye → Settings → Alerts: replace the PC address with that 100.x.x.x address, enter the code,
    then run the PC self-test there.
 5. On the Windows PC (Command Prompt as administrator, in the monitor folder): `thirdeye-monitor uninstall`,
    so the PC stops sending duplicate alerts.
@@ -28,3 +28,5 @@ Nothing. `thirdeye-status` in the browser terminal shows what it watches. To upd
 Monitor server workflow again; the pairing and watched trades are kept.
 On the server, secrets are stored in /var/lib/thirdeye-monitor (mode 700, user thirdeye),
 not encrypted as on Windows (DPAPI), so keep the Lightsail key private.
+
+The iTeam relay owns ports 80 and 443. The monitor uses only 127.0.0.1:8787, published to the tailnet as TCP 8788, so the relay is untouched; nothing of the relay is changed or restarted (its Apple key is only copied).
